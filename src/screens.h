@@ -1,0 +1,41 @@
+// Screen layouts for the 128x64 OLED, drawn with the U8g2 C API only so they
+// can also be rendered off-device (see tools/oled-preview).
+//
+// Layout follows AirGradient ONE (OneOpenAir): a temperature / humidity header
+// above CO2 and PM2.5 in large digits with VOC / NOx on the side; the other
+// pages are reimplementations in the same visual language.
+#pragma once
+
+#include <clib/u8g2.h>
+
+#include "readings.h"
+#include "zigbee_link.h"
+
+// Everything the screens show, gathered by main.cpp each loop.
+struct DisplayModel {
+  SensorState sensorState = SensorState::Starting;
+  Readings readings;
+  SensorFaults faults;
+  uint8_t warmupPercent = 0;
+  uint32_t sensorRetryInSeconds = 0;
+  const char *sensorError = "";
+  const char *sensorSerial = "";
+  ZigbeeState zigbee = ZigbeeState::Searching;
+  uint32_t resetHeldMs = 0;  // button hold time, for the reset countdown
+  uint32_t uptimeSeconds = 0;
+};
+
+// Pages in button order. Auto-rotation cycles the first kAutoRotatePages.
+enum class Page : uint8_t { Dashboard, Aqi, Particles, Gas, Status };
+constexpr uint8_t kPageCount = 5;
+constexpr uint8_t kAutoRotatePages = 4;
+
+namespace screens {
+
+void drawBoot(u8g2_t *g);
+void drawResetting(u8g2_t *g);
+// Draws `page`, or whichever overlay (reset countdown, sensor warm-up or
+// fault) currently takes precedence over it.
+void drawPage(u8g2_t *g, Page page, const DisplayModel &m);
+
+}  // namespace screens
