@@ -85,7 +85,7 @@ void StatusLed::update(uint32_t now) {
       break;
     }
     case LedPattern::Identify:
-    case LedPattern::FactoryReset:
+    case LedPattern::ButtonHold:
       write(blink(now, 300) ? scale({255, 255, 255}, 255) : Rgb{0, 0, 0});
       break;
   }

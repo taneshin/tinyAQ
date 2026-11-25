@@ -6,7 +6,7 @@
 enum class ButtonEvent : uint8_t {
   None,
   ShortPress,  // released before the long-press hint threshold
-  LongPress,   // held for BUTTON_FACTORY_RESET_MS (fires once, while held)
+  LongPress,   // held for BUTTON_HOLD_MS (fires once, while held)
 };
 
 class Button {

@@ -121,8 +121,8 @@ constexpr uint8_t LED_BRIGHTNESS = 40;  // 0-255; the LED is very bright
 // Button
 // ---------------------------------------------------------------------------
 constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
-constexpr uint32_t BUTTON_LONG_PRESS_HINT_MS = 1000;  // show reset countdown
-constexpr uint32_t BUTTON_FACTORY_RESET_MS = 5000;    // Zigbee factory reset
+constexpr uint32_t BUTTON_LONG_PRESS_HINT_MS = 1000;  // show the hold countdown
+constexpr uint32_t BUTTON_HOLD_MS = 5000;  // Zigbee pair, or forget when paired
 
 // ---------------------------------------------------------------------------
 // Zigbee
@@ -149,6 +149,12 @@ constexpr uint16_t ZB_REPORT_DELTA_CO2_PPM = 25;
 constexpr float ZB_REPORT_DELTA_PM = 1.0f;
 constexpr float ZB_REPORT_DELTA_INDEX = 1.0f;
 constexpr uint32_t ZB_UPDATE_INTERVAL_MS = 1000;
+// After a button hold, an unpaired device looks for a network this long,
+// then turns Zigbee off again.
+constexpr uint32_t ZB_PAIRING_WINDOW_MS = 180000;
+// Forgetting a joined network: how long to wait for the leave to complete
+// before erasing the settings anyway.
+constexpr uint32_t ZB_LEAVE_TIMEOUT_MS = 5000;
 // After a value comes back from "unknown", report its changes explicitly for
 // this long (ZHA's maximum report interval): the stack's own change detection
 // may still compare against the invalid value until its next periodic report.

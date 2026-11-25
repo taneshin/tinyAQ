@@ -15,21 +15,37 @@
 #include "readings.h"
 
 enum class ZigbeeState : uint8_t {
-  Failed,     // stack did not start; device keeps working standalone
-  Searching,  // not joined to a network (pairing mode)
+  Off,      // not paired and not pairing: standalone, the radio stays quiet
+  Pairing,  // looking for a network after a button hold (ZB_PAIRING_WINDOW_MS)
   Joined,
+  Failed,   // stack did not start (or a paired device could not rejoin at boot)
+};
+
+// What holding the button does in the current state.
+enum class ZigbeeHoldAction : uint8_t {
+  Pair,    // not paired: look for a network
+  Forget,  // paired (or failed): leave the network and forget it
 };
 
 class ZigbeeLink {
  public:
+  // Starts the stack. A paired device rejoins its network; an unpaired one
+  // stays off until pair() is called.
   void begin();
   // `readings` holds NAN for every value that must be reported as unknown.
   // `suspect`: a fault, a power/fan warning or condensing humidity makes the
   // remaining readings untrustworthy.
   void update(uint32_t now, const Readings &readings, bool suspect);
   ZigbeeState state() const;
+  ZigbeeHoldAction holdAction() const;
+  // Seconds left to find a network, while pairing.
+  uint32_t pairingSecondsLeft(uint32_t now) const;
   // True while the coordinator asked the device to identify itself.
   bool identifying(uint32_t now) const;
-  // Leaves the network, erases Zigbee settings and reboots into pairing mode.
-  void factoryReset();
+  // Looks for a network for ZB_PAIRING_WINDOW_MS (restarts the window while
+  // already pairing). Does nothing while joined or failed.
+  void pair(uint32_t now);
+  // Leaves the network, erases the Zigbee settings and reboots; the device
+  // then starts with Zigbee off.
+  [[noreturn]] void forget();
 };

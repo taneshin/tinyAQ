@@ -1,7 +1,8 @@
 // tinyAQ: SEN66 air quality monitor on an M5Stack NanoC6 with a 128x64 OLED,
 // reporting to Home Assistant over Zigbee.
 //
-// Button: short press = next screen, hold 5 s = Zigbee factory reset (re-pair).
+// Button: short press = next screen; hold 5 s = pair with a Zigbee network, or
+// forget it when already paired.
 
 #include <Arduino.h>
 #include <Wire.h>
@@ -24,6 +25,9 @@ Button button;
 ZigbeeLink zigbee;
 
 uint32_t lastLoggedSample = 0;
+// What the current button hold will do; fixed once the countdown shows, so
+// a state change during the hold cannot turn "pair" into "forget".
+ZigbeeHoldAction holdAction = ZigbeeHoldAction::Pair;
 
 // "raw" is the temperature without offset compensation, for the
 // reference-thermometer check (README).
@@ -92,19 +96,28 @@ void loop() {
   bool suspect = measuring && (faults.any() || faults.checkPowerFan ||
                                health.humidityWarning() == HumidityWarning::Condensing);
 
-  switch (button.update(now)) {
+  ButtonEvent event = button.update(now);
+  uint32_t held = button.heldMs(now);
+  switch (event) {
     case ButtonEvent::ShortPress:
       display.nextScreen(now);
       break;
     case ButtonEvent::LongPress:
-      display.showResetting();
-      led.setPattern(LedPattern::FactoryReset);
-      led.update(now);
-      delay(1000);
-      zigbee.factoryReset();  // does not return
+      if (holdAction == ZigbeeHoldAction::Pair) {
+        zigbee.pair(now);
+      } else {
+        display.showForgetting();
+        led.setPattern(LedPattern::ButtonHold);
+        led.update(now);
+        delay(1000);
+        zigbee.forget();  // reboots
+      }
       break;
     case ButtonEvent::None:
       break;
+  }
+  if (held < BUTTON_LONG_PRESS_HINT_MS) {
+    holdAction = zigbee.holdAction();
   }
 
   // PM is within specification only 30 s after the start; the display may
@@ -115,9 +128,8 @@ void loop() {
   }
   zigbee.update(now, reported, suspect);
 
-  uint32_t held = button.heldMs(now);
   if (held >= BUTTON_LONG_PRESS_HINT_MS) {
-    led.setPattern(LedPattern::FactoryReset);
+    led.setPattern(LedPattern::ButtonHold);
   } else if (zigbee.identifying(now)) {
     led.setPattern(LedPattern::Identify);
   } else {
@@ -139,7 +151,9 @@ void loop() {
   model.sensorSerial = sensor.serialNumber();
   model.sensorFirmware = sensor.firmwareVersion();
   model.zigbee = zigbee.state();
-  model.resetHeldMs = held;
+  model.zigbeePairingSeconds = zigbee.pairingSecondsLeft(now);
+  model.holdAction = holdAction;
+  model.buttonHeldMs = held;
   model.uptimeSeconds = now / 1000;
   display.update(now, model);
 

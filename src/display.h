@@ -11,7 +11,7 @@ class Display {
   // Returns false if no OLED answers on the bus; all calls are then no-ops.
   bool begin(TwoWire &wire);
   void showBoot();
-  void showResetting();
+  void showForgetting();
   // Advance to the next screen (button press).
   void nextScreen(uint32_t now);
   void update(uint32_t now, const DisplayModel &model);

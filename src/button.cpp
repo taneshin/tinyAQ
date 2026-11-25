@@ -33,7 +33,7 @@ ButtonEvent Button::update(uint32_t now) {
       }
     }
   }
-  if (pressed_ && !longFired_ && now - pressedAtMs_ >= BUTTON_FACTORY_RESET_MS) {
+  if (pressed_ && !longFired_ && now - pressedAtMs_ >= BUTTON_HOLD_MS) {
     longFired_ = true;
     return ButtonEvent::LongPress;
   }

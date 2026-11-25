@@ -1,13 +1,11 @@
-// Renders every screen of src/screens.cpp and of the OLED + button test
-// (src/oled_button_test) into PNG files, so the UI can be checked pixel by
-// pixel without hardware. Run tools/oled-preview/render.sh.
+// Renders every screen of src/screens.cpp into PNG files, so the UI can be
+// checked pixel by pixel without hardware. Run tools/oled-preview/render.sh.
 
 #include <zlib.h>
 
 #include <string>
 #include <vector>
 
-#include "oled_button_test/test_screens.h"
 #include "screens.h"
 
 namespace {
@@ -130,7 +128,7 @@ int main(int argc, char **argv) {
   busy.readings.pm25 = 1234.5f;
   busy.readings.vocIndex = 500;
   busy.readings.noxIndex = 500;
-  busy.zigbee = ZigbeeState::Searching;
+  busy.zigbee = ZigbeeState::Pairing;
   page("03-dashboard-extremes-pairing", Page::Dashboard, busy);
 
   DisplayModel missing = typical();
@@ -157,7 +155,8 @@ int main(int argc, char **argv) {
   for (uint16_t &count : faulty.health.faultCounts) count = 3;
   faulty.health.faultCounts[0] = 12;
   faulty.suspect = true;
-  faulty.zigbee = ZigbeeState::Searching;
+  faulty.zigbee = ZigbeeState::Pairing;
+  faulty.zigbeePairingSeconds = 154;
   page("10-status-faults", Page::Status, faulty);
 
   DisplayModel warm;
@@ -182,10 +181,11 @@ int main(int argc, char **argv) {
   page("14-sensor-error", Page::Aqi, error);
 
   DisplayModel holding = typical();
-  holding.resetHeldMs = 2300;
+  holding.buttonHeldMs = 2300;
+  holding.holdAction = ZigbeeHoldAction::Forget;
   page("15-reset-countdown", Page::Dashboard, holding);
 
-  screens::drawResetting(&g);
+  screens::drawForgetting(&g);
   save("16-resetting");
 
   // A fan fault blanks every value (Sensirion: all values most likely wrong).
@@ -201,7 +201,7 @@ int main(int argc, char **argv) {
   pmFault.readings.pm4 = pmFault.readings.pm10 = NAN;
   pmFault.faults.pm = true;
   pmFault.suspect = true;
-  pmFault.zigbee = ZigbeeState::Searching;
+  pmFault.zigbee = ZigbeeState::Pairing;
   page("18-dashboard-pm-fault-pairing", Page::Dashboard, pmFault);
   page("19-particles-fault", Page::Particles, pmFault);
 
@@ -228,16 +228,23 @@ int main(int argc, char **argv) {
   page("25-status-condensing", Page::Status, condensing);
   page("26-device", Page::Device, m);
 
-  test_screens::drawStart(&g, "SSD1306", 0x3C);
-  save("test-1-start");
-  test_screens::drawHeld(&g, 400, 1000);
-  save("test-2-button-down");
-  test_screens::drawShortPress(&g, 1);
-  save("test-3-short-press-1");
-  test_screens::drawShortPress(&g, 2);
-  save("test-4-short-press-2");
-  test_screens::drawLongPress(&g, 1);
-  save("test-5-long-press");
+  // Zigbee by button: not paired (standalone; the dashboard shows nothing,
+  // like 02), holding to pair, looking for a network (dashboard: see 03),
+  // and a stack failure.
+  DisplayModel standalone = typical();
+  standalone.zigbee = ZigbeeState::Off;
+  page("27-status-zigbee-off", Page::Status, standalone);
+  DisplayModel holdPair = standalone;
+  holdPair.buttonHeldMs = 2300;
+  holdPair.holdAction = ZigbeeHoldAction::Pair;
+  page("28-pair-countdown", Page::Dashboard, holdPair);
+  DisplayModel pairing = typical();
+  pairing.zigbee = ZigbeeState::Pairing;
+  pairing.zigbeePairingSeconds = 180;
+  page("29-status-pairing", Page::Status, pairing);
+  DisplayModel failed = typical();
+  failed.zigbee = ZigbeeState::Failed;
+  page("30-status-zigbee-error", Page::Status, failed);
 
   printf("wrote previews to %s\n", out.c_str());
   return failures == 0 ? 0 : 1;

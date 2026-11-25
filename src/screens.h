@@ -26,8 +26,11 @@ struct DisplayModel {
   const char *sensorError = "";
   const char *sensorSerial = "";
   const char *sensorFirmware = "";
-  ZigbeeState zigbee = ZigbeeState::Searching;
-  uint32_t resetHeldMs = 0;  // button hold time, for the reset countdown
+  ZigbeeState zigbee = ZigbeeState::Off;
+  uint32_t zigbeePairingSeconds = 0;  // time left to find a network
+  // Button hold time and what the hold will do, for the hold countdown.
+  uint32_t buttonHeldMs = 0;
+  ZigbeeHoldAction holdAction = ZigbeeHoldAction::Pair;
   uint32_t uptimeSeconds = 0;
 };
 
@@ -40,8 +43,9 @@ constexpr uint8_t kAutoRotatePages = 4;
 namespace screens {
 
 void drawBoot(u8g2_t *g);
-void drawResetting(u8g2_t *g);
-// Draws `page`, or whichever overlay (reset countdown, sensor warm-up or
+// Shown while a paired device leaves its network, before it reboots.
+void drawForgetting(u8g2_t *g);
+// Draws `page`, or whichever overlay (hold countdown, sensor warm-up or
 // fault) currently takes precedence over it.
 void drawPage(u8g2_t *g, Page page, const DisplayModel &m);
 

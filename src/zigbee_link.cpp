@@ -5,8 +5,42 @@
 #endif
 
 #include <Zigbee.h>
+#include <esp_arduino_version.h>
+
+#include <atomic>
 
 #include "config.h"
+
+// The steering gate below depends on how this version of the library
+// commissions (ZigbeeCore.cpp: esp_zb_app_signal_handler). Re-check it before
+// moving to another core.
+#if ESP_ARDUINO_VERSION != ESP_ARDUINO_VERSION_VAL(3, 3, 12)
+#error "Re-check the Zigbee steering gate in zigbee_link.cpp against this core's Zigbee library"
+#endif
+
+namespace {
+
+// Network steering (looking for a network to join) is only allowed while
+// the user asked to pair. Written by the loop task, read by the Zigbee task.
+std::atomic<bool> steeringAllowed{false};
+
+}  // namespace
+
+// The library starts network steering on its own whenever no network is
+// stored: at boot, and again a second after every failed attempt, with no way
+// to stop it. Every such call goes through
+// esp_zb_bdb_start_top_level_commissioning(), which the linker redirects here
+// (-Wl,--wrap in platformio.ini), so an unpaired device stays off until the
+// user pairs it. Initialisation, which also rejoins a paired device's stored
+// network, always passes. Only the library calls this function, from the
+// Zigbee task; the return value is ignored or only logged there.
+extern "C" esp_err_t __real_esp_zb_bdb_start_top_level_commissioning(uint8_t mode_mask);
+extern "C" esp_err_t __wrap_esp_zb_bdb_start_top_level_commissioning(uint8_t mode_mask) {
+  if ((mode_mask & ESP_ZB_BDB_MODE_NETWORK_STEERING) && !steeringAllowed) {
+    return ESP_OK;
+  }
+  return __real_esp_zb_bdb_start_top_level_commissioning(mode_mask);
+}
 
 namespace {
 
@@ -69,8 +103,9 @@ AnalogSensorEP zbVoc(ZB_EP_VOC);
 AnalogSensorEP zbNox(ZB_EP_NOX);
 ZigbeeBinary zbSuspect(ZB_EP_SUSPECT);
 
-bool started = false;
 bool reportingConfigured = false;
+bool pairing = false;  // the pairing window is open
+uint32_t pairingUntilMs = 0;
 uint32_t lastPushMs = 0;
 volatile uint32_t identifyUntilMs = 0;
 
@@ -192,14 +227,73 @@ void ZigbeeLink::begin() {
     Zigbee.addEndpoint(ep);
   }
 
-  // Returns once the stack runs; joining continues in the background so the
-  // monitor works (and keeps retrying) without a coordinator.
-  started = Zigbee.begin(ZIGBEE_END_DEVICE);
-  Serial.printf("[zigbee] %s\n", started ? "started, joining" : "failed to start");
+  // Returns at once when no network is stored (steering is held back, see
+  // above). A paired device returns once it has rejoined, or after the
+  // library's 30 s timeout; it keeps trying in the background then, so the
+  // monitor works without its coordinator.
+  if (!Zigbee.begin(ZIGBEE_END_DEVICE)) {
+    Serial.println("[zigbee] failed to start or to rejoin");
+  } else if (!Zigbee.connected()) {
+    Serial.printf("[zigbee] off (not paired); hold the button %lu s to pair\n",
+                  (unsigned long)(BUTTON_HOLD_MS / 1000));
+  }
+}
+
+void ZigbeeLink::pair(uint32_t now) {
+  ZigbeeState s = state();
+  if (s != ZigbeeState::Off && s != ZigbeeState::Pairing) {
+    return;
+  }
+  pairingUntilMs = now + ZB_PAIRING_WINDOW_MS;
+  if (pairing) {
+    Serial.println("[zigbee] pairing time restarted");
+    return;
+  }
+  pairing = true;
+  steeringAllowed = true;
+  esp_zb_lock_acquire(portMAX_DELAY);
+  esp_err_t err =
+      __real_esp_zb_bdb_start_top_level_commissioning(ESP_ZB_BDB_MODE_NETWORK_STEERING);
+  esp_zb_lock_release();
+  // An error means steering is still busy (e.g. the last attempt of an
+  // earlier pairing); the library retries when it ends, which now passes.
+  Serial.printf("[zigbee] pairing for %lu s%s\n", (unsigned long)(ZB_PAIRING_WINDOW_MS / 1000),
+                err == ESP_OK ? "" : " (steering busy, retrying)");
+}
+
+void ZigbeeLink::forget() {
+  Serial.println("[zigbee] leaving the network and forgetting it");
+  if (Zigbee.connected()) {
+    // Tells the coordinator the device is leaving; the stack then signals the
+    // leave, on which the library erases the Zigbee settings and reboots.
+    esp_zb_lock_acquire(portMAX_DELAY);
+    esp_zb_bdb_reset_via_local_action();
+    esp_zb_lock_release();
+    delay(ZB_LEAVE_TIMEOUT_MS);
+    Serial.println("[zigbee] leave not confirmed, erasing anyway");
+  }
+  if (Zigbee.initialized()) {
+    Zigbee.factoryReset(true);  // erases the zb_storage partition and reboots
+  }
+  esp_restart();
 }
 
 void ZigbeeLink::update(uint32_t now, const Readings &r, bool suspect) {
-  if (!started || !Zigbee.connected()) {
+  if (pairing && Zigbee.connected()) {
+    pairing = false;
+    steeringAllowed = false;
+  } else if (pairing && (int32_t)(now - pairingUntilMs) >= 0) {
+    // Held back by the gate, the library's next retry ends the search; the
+    // cancel stops an attempt that is under way.
+    pairing = false;
+    steeringAllowed = false;
+    esp_zb_lock_acquire(portMAX_DELAY);
+    esp_zb_bdb_cancel_steering();
+    esp_zb_lock_release();
+    Serial.println("[zigbee] no network found, pairing stopped");
+  }
+
+  if (!Zigbee.connected()) {
     return;
   }
   if (!reportingConfigured) {
@@ -225,21 +319,29 @@ void ZigbeeLink::update(uint32_t now, const Readings &r, bool suspect) {
 }
 
 ZigbeeState ZigbeeLink::state() const {
-  if (!started) {
+  if (Zigbee.connected()) {
+    return ZigbeeState::Joined;
+  }
+  if (!Zigbee.started()) {
     return ZigbeeState::Failed;
   }
-  return Zigbee.connected() ? ZigbeeState::Joined : ZigbeeState::Searching;
+  // Started but not joined: only a device without a stored network gets
+  // here (the library marks a paired device started once it has rejoined).
+  return pairing ? ZigbeeState::Pairing : ZigbeeState::Off;
+}
+
+ZigbeeHoldAction ZigbeeLink::holdAction() const {
+  ZigbeeState s = state();
+  return s == ZigbeeState::Off || s == ZigbeeState::Pairing ? ZigbeeHoldAction::Pair
+                                                            : ZigbeeHoldAction::Forget;
+}
+
+uint32_t ZigbeeLink::pairingSecondsLeft(uint32_t now) const {
+  int32_t left = (int32_t)(pairingUntilMs - now);
+  return pairing && left > 0 ? ((uint32_t)left + 999) / 1000 : 0;
 }
 
 bool ZigbeeLink::identifying(uint32_t now) const {
   uint32_t until = identifyUntilMs;
   return until != 0 && (int32_t)(until - now) > 0;
-}
-
-void ZigbeeLink::factoryReset() {
-  Serial.println("[zigbee] factory reset");
-  if (!started) {
-    ESP.restart();  // the stack never ran, so there is nothing to erase
-  }
-  Zigbee.factoryReset();  // reboots
 }

@@ -5,7 +5,7 @@ Firmware for a small indoor air quality monitor:
 - **M5Stack NanoC6** (ESP32-C6) as the controller
 - **Sensirion SEN66**: PM1.0 / PM2.5 / PM4.0 / PM10, temperature, humidity, VOC index, NOx index, CO2
 - **128x64 I2C OLED** (1.3" SSD1306 or SH1106, 4-pin) for the local display
-- **Zigbee end device** reporting to Home Assistant (ZHA or Zigbee2MQTT)
+- **Zigbee end device** reporting to Home Assistant (ZHA or Zigbee2MQTT), or standalone with Zigbee off
 - The NanoC6's RGB LED shows the air quality colour
 
 The screen layout is modelled on the AirGradient ONE (OneOpenAir) OLED dashboard.
@@ -82,7 +82,7 @@ pio device monitor      # serial log at 115200 baud
 
 If the upload cannot find the board, put the NanoC6 into download mode: unplug USB, hold the button (G9), plug USB back in, release, and upload again.
 
-The build uses the `zigbee.csv` partition table (4 MB flash, with the `zb_storage` and `zb_fct` partitions the Zigbee stack needs). It sets `-DZIGBEE_MODE_ED`, which links the end-device build of the Zigbee stack. The board definition is in `boards/m5stack-nanoc6.json`.
+The build uses the `zigbee.csv` partition table (4 MB flash, with the `zb_storage` and `zb_fct` partitions the Zigbee stack needs). It sets `-DZIGBEE_MODE_ED`, which links the end-device build of the Zigbee stack, and wraps one call of the Zigbee library (`-Wl,--wrap=esp_zb_bdb_start_top_level_commissioning`) so that an unpaired device keeps Zigbee off until you pair it (see `src/zigbee_link.cpp`). Because that wrapper depends on how the Zigbee library of core 3.3.12 commissions, the build stops with an error on any other core version until it has been re-checked. The board definition is in `boards/m5stack-nanoc6.json`.
 
 ## OLED controller: SSD1306 or SH1106
 
@@ -99,45 +99,6 @@ Most 1.3" modules are SH1106, even when the listing says SSD1306. Most 0.96" mod
 - **Wrong** (SSD1306 driven as SH1106): the image is shifted the other way, or the screen stays dark or garbled. Switch to `TINYAQ_OLED_SSD1306`.
 
 Set `TINYAQ_OLED_FLIP` in the same file to `true` to rotate the picture by 180 degrees. The OLED is found at I2C address 0x3C or 0x3D automatically.
-
-## Hardware test
-
-Before flashing the firmware, you can check the OLED and the button with a small test program. It uses the same pins and the same `TINYAQ_OLED_CONTROLLER` / `TINYAQ_OLED_FLIP` settings from `src/config.h`, but has no sensor or Zigbee code.
-
-```sh
-pio run -e oled-button-test -t upload   # build and flash the test
-pio device monitor                      # serial log at 115200 baud
-```
-
-What you should see:
-
-1. **Start screen**: "tinyAQ OLED test", "Press the button", and the controller and I2C address in use. A 1-pixel frame runs along all four edges, with a filled square in the top-left corner and an empty one in the bottom-right. If the frame is missing on one side, or a column of noise appears, switch the controller (see above). If the filled square is bottom-right, the picture is rotated; change `TINYAQ_OLED_FLIP`.
-2. **Press and hold**: "Button down" with a bar that fills over 1 s.
-3. **Short press** (release before the bar is full): "Button pressed" with a counter. Each press adds one and swaps between white-on-black and black-on-white.
-4. **Long press** (hold until the bar is full): a checkerboard over the whole panel with "Long press". Look for dead pixels.
-
-| | |
-| --- | --- |
-| ![Start](docs/screens/test-1-start.png) | ![Button down](docs/screens/test-2-button-down.png) |
-| ![Short press 1](docs/screens/test-3-short-press-1.png) | ![Short press 2](docs/screens/test-4-short-press-2.png) |
-| ![Long press](docs/screens/test-5-long-press.png) | |
-
-The serial log shows every event, so you can tell a dead screen from a dead button:
-
-```
-[test] tinyAQ OLED + button test
-[test] SDA G2, SCL G1, button G9, controller SSD1306
-[test] OLED found at 0x3C, driving it as SSD1306
-[test] button down
-[test] short press #1 (142 ms)
-[test] button down
-[test] long press #1
-[test] button up after long press (1630 ms)
-```
-
-If no OLED answers, the log says `ERROR: no OLED found at 0x3C/0x3D`, lists every I2C address that does answer, and keeps looking every 3 s, so you can fix the wiring with the test running. Button events are still logged.
-
-When the test passes, flash the firmware with `pio run -e nanoc6 -t upload`.
 
 ## Using it
 
@@ -175,7 +136,7 @@ A short button press shows the next screen, in the order below, and the last one
 | ![Device](docs/screens/26-device.png) | ![Warm-up](docs/screens/11-warmup.png) |
 | ![Sensor not found](docs/screens/13-sensor-not-found.png) | |
 
-When the device is not joined to a Zigbee network, the dashboard header shows `ZB?`. `ZB!` means the Zigbee stack failed to start (see the serial log). While joined, nothing is shown, as on the AirGradient display.
+While the device is looking for a Zigbee network (see [Button](#button)), the dashboard header shows `ZB?`. `ZB!` means the Zigbee stack failed to start, or a paired device could not reach its network at power-on (see [Troubleshooting](#troubleshooting)). While joined, and while Zigbee is off, nothing is shown, as on the AirGradient display. The Status screen always says which: `off`, `pairing` with the time left, `joined` or `error`.
 
 If the SEN66 does not answer, the display shows **Not found** and tries again. If it stops answering while measuring, the display shows **Sensor error** with the driver's message and restarts the sensor. While it keeps failing, the wait between attempts doubles from 5 s up to 5 minutes, and **Retry in N s** counts it down. Missing values are shown as `-` and reported to Home Assistant as unknown.
 
@@ -215,14 +176,23 @@ These screenshots are rendered from the firmware's drawing code with the same U8
 | Blue, breathing | Sensor warming up |
 | Red, blinking | SEN66 not found or failing |
 | Air-quality colour with two short red flashes every 3 s | The SEN66 reports a fault, or a lasting fan speed warning (see [Warnings](#warnings)) |
-| White, fast blink | Zigbee identify request, or the button is being held for a reset |
+| White, fast blink | Zigbee identify request, or the button is being held for Zigbee pairing or reset |
 
 `LED_MODE` in `src/config.h` selects PM2.5 only, CO2 only, the worse of both (default), or off. `LED_BRIGHTNESS` sets the brightness.
 
 ### Button
 
 - **Short press**: next screen.
-- **Hold 5 s**: Zigbee factory reset. After 1 s the display counts down. Releasing before the end cancels. At the end, the device leaves the network, erases its Zigbee settings, reboots, and starts pairing again.
+- **Hold 5 s**: Zigbee. After 1 s the display counts down; releasing before the end cancels.
+  - **Not paired** (countdown titled **Zigbee pair**): the device looks for a network for up to 3 minutes. `ZB?` shows in the dashboard header and the Status screen counts the time down. Once it joins, `ZB?` disappears. If no network takes it in time, Zigbee turns off again; hold the button again to retry. Holding again while it is looking restarts the 3 minutes.
+  - **Paired** (countdown titled **Zigbee reset**): the device leaves the network, forgets it, and restarts with Zigbee off. It does not look for a network again until you hold the button.
+
+A device that has never been paired, or whose pairing was reset, keeps Zigbee off: it never searches and its radio stays quiet. Nothing needs to be done to use tinyAQ standalone. A paired device rejoins its network by itself at every power-on.
+
+| | |
+| --- | --- |
+| ![Hold to pair](docs/screens/28-pair-countdown.png) | ![Status while pairing](docs/screens/29-status-pairing.png) |
+| ![Hold to reset](docs/screens/15-reset-countdown.png) | ![Pairing forgotten](docs/screens/16-resetting.png) |
 
 ## Home Assistant via Zigbee
 
@@ -245,12 +215,12 @@ When a value is not available (warm-up, a sensor fault, a sensor failure), the d
 
 The device reports a value at most every 10 s when it changes by at least 0.2 degC, 1 %RH, 25 ppm CO2, 1 ug/m3 PM, or 1 index point. It reports every 5 minutes regardless. ZHA and Zigbee2MQTT may replace these settings with their own when they configure the device.
 
-A new device starts looking for a network as soon as it is powered. A device that was paired before stays on its network. To pair it again, hold the button for 5 s.
+Zigbee is off until you pair the device: hold its button for 5 s while the coordinator accepts new devices. A paired device stays on its network across power cycles. To move it to another network, hold the button 5 s to forget the current one, then hold 5 s again to pair.
 
 ### ZHA
 
 1. In Home Assistant, go to **Settings > Devices & services > Zigbee Home Automation > Add device**. This opens the network for joining.
-2. Power the NanoC6, or hold its button for 5 s if it was paired before.
+2. Hold the NanoC6's button for 5 s, until the countdown titled **Zigbee pair** ends. The device then looks for the network for up to 3 minutes (`ZB?` in the header). If the countdown says **Zigbee reset** instead, the device is still paired to another network: let the reset finish, then hold the button 5 s again.
 3. The device appears as `tinyAQ tinyAQ-SEN66`. Temperature, humidity, carbon dioxide and PM2.5 become normal sensor entities with units.
 4. PM1.0, PM10, VOC index and NOx index appear as sensors named after their descriptions. ZHA cannot assign a unit to Analog Input values, so these show plain numbers. "Readings suspect" appears as a binary sensor. ZHA may also create an extra "Identify" button; pressing it blinks the LED white.
 
@@ -260,10 +230,10 @@ Zigbee2MQTT would detect the device without help, but it would name the four Ana
 
 1. Copy `z2m/tinyaq.mjs` into the `external_converters` folder in your Zigbee2MQTT data directory (create the folder if it does not exist), then restart Zigbee2MQTT (2.x).
 2. Click **Permit join** in the Zigbee2MQTT frontend.
-3. Power the NanoC6, or hold its button for 5 s if it was paired before.
+3. Hold the NanoC6's button for 5 s, as in step 2 for ZHA above.
 4. The device appears as model `tinyAQ-SEN66` with temperature, humidity, co2, pm25, pm1, pm10, voc_index, nox_index and readings_suspect. Unavailable values are published as `null`, which Home Assistant shows as unknown. If it was paired before you added the converter, open the device and click **Reconfigure**.
 
-A device paired with an older firmware has no endpoint 17 yet. Remove it from ZHA or Zigbee2MQTT and pair it again (hold the button for 5 s) so the coordinator sees the new endpoint.
+A device paired with an older firmware stays paired after the update. If that firmware had no endpoint 17 yet, remove the device from ZHA or Zigbee2MQTT and pair it again so the coordinator sees the new endpoint: removing it normally resets its pairing; if the Status screen still says `joined`, hold the button 5 s to reset it yourself. Then hold 5 s again to pair.
 
 ## Troubleshooting
 
@@ -276,8 +246,8 @@ A device paired with an older firmware has no endpoint 17 yet. Remove it from ZH
 | Status shows `FAULT` | The SEN66 device status reports a fan, RH/T, gas, CO2 or PM fault; the **Faults** row says which. A blocked fan is the common case. Power-cycle the device; replace the sensor if the fault persists. Never blow compressed air into the sensor: Sensirion warns that it can cause drift or break it. |
 | Status shows `check power/fan` | The fan speed warning has lasted over a minute. Measure VDD at the sensor while it runs (3.15-3.6 V), and use a shorter or thicker cable or a better regulator. |
 | Temperature reads high | The sensor is too close to the NanoC6, the regulator or a window in the sun. Check it against a reference thermometer (below). |
-| `ZB?` never goes away | The coordinator is not in permit-join mode. Or the device is still paired to an old network: hold the button 5 s. Move it closer to the coordinator or a Zigbee router. |
-| `ZB!` | The Zigbee stack did not start. Check the serial log. Erase the flash (`pio run -t erase`) and upload again. |
+| `ZB?` disappears but the device never joins (Status: `off`) | No network took it within 3 minutes. Put the coordinator in permit-join mode, then hold the button 5 s again. Move the device closer to the coordinator or a Zigbee router. |
+| `ZB!` | A paired device could not reach its network at power-on: check that the coordinator is running. The device keeps trying, and `ZB!` clears once it rejoins. If the network is gone for good, hold the button 5 s to forget it. Otherwise the Zigbee stack did not start: check the serial log, erase the flash (`pio run -t erase`) and upload again. |
 | Values in Home Assistant lag behind the display | Normal: Zigbee reports at most every 10 s, and only on change. |
 | Upload fails | Enter download mode (hold the button while plugging in USB). |
 
@@ -305,8 +275,7 @@ The humidity reading is computed from the temperature, so a temperature error al
 | `src/air_quality.*` | US AQI from PM2.5, CO2 bands, category names and colours |
 | `src/led.*` | RGB LED patterns |
 | `src/button.*` | Debounced short and long press |
-| `src/zigbee_link.*` | Zigbee endpoints, reporting, identify, factory reset |
-| `src/oled_button_test/` | Standalone OLED + button test, built only by `pio run -e oled-button-test` (see Hardware test) |
+| `src/zigbee_link.*` | Zigbee endpoints, reporting, identify, pairing on request, forgetting the network |
 | `z2m/tinyaq.mjs` | Zigbee2MQTT external converter |
 | `tools/oled-preview/` | Renders the screens to PNG on a computer (`tools/oled-preview/render.sh <dir>`; needs a C++ compiler and zlib) |
 

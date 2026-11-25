@@ -11,7 +11,7 @@ enum class LedPattern : uint8_t {
   SensorError,   // red blink
   SensorFault,   // air-quality colour with a red double flash every 3 s
   Identify,      // fast white blink (Zigbee identify request)
-  FactoryReset,  // fast white blink while the reset button is held
+  ButtonHold,    // fast white blink while the button is held for Zigbee
 };
 
 class StatusLed {

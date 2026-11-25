@@ -136,7 +136,8 @@ void formatHumidity(char *buf, size_t len, float rh) {
 // ---- headers ---------------------------------------------------------------
 
 // Dashboard header: temperature left, humidity right, problems between them.
-// Like AirGradient, connectivity is only shown when something is wrong.
+// Like AirGradient, connectivity is only shown when it needs attention:
+// `ZB?` while pairing, `ZB!` when the stack failed; nothing when joined or off.
 // Humidity after more than an hour at 80+ %RH is framed; at 90+ %RH it is
 // shown inverted. A warning sign marks faults and condensing humidity.
 void drawClimateHeader(u8g2_t *g, const DisplayModel &m) {
@@ -174,7 +175,7 @@ void drawClimateHeader(u8g2_t *g, const DisplayModel &m) {
   }
 
   const char *zigbee = nullptr;
-  if (m.zigbee == ZigbeeState::Searching) {
+  if (m.zigbee == ZigbeeState::Pairing) {
     zigbee = "ZB?";
   } else if (m.zigbee == ZigbeeState::Failed) {
     zigbee = "ZB!";
@@ -391,10 +392,14 @@ void formatDuration(char *buf, size_t len, uint32_t seconds) {
   }
 }
 
-const char *zigbeeStateText(ZigbeeState s) {
-  switch (s) {
+const char *zigbeeStateText(const DisplayModel &m, char *buf, size_t len) {
+  switch (m.zigbee) {
+    case ZigbeeState::Off: return "off";
+    case ZigbeeState::Pairing:
+      snprintf(buf, len, "pairing %lu:%02lu", (unsigned long)(m.zigbeePairingSeconds / 60),
+               (unsigned long)(m.zigbeePairingSeconds % 60));
+      return buf;
     case ZigbeeState::Joined: return "joined";
-    case ZigbeeState::Searching: return "pairing...";
     case ZigbeeState::Failed: return "error";
   }
   return "";
@@ -494,10 +499,10 @@ void drawStatus(u8g2_t *g, const DisplayModel &m) {
   drawTitleHeader(g, "Status", Page::Status, m);
   u8g2_SetFont(g, kFontSmall);
 
-  text(g, 1, kRowY[0], "Zigbee");
-  text(g, kValueX, kRowY[0], zigbeeStateText(m.zigbee));
-
   char buf[24];
+  text(g, 1, kRowY[0], "Zigbee");
+  text(g, kValueX, kRowY[0], zigbeeStateText(m, buf, sizeof(buf)));
+
   text(g, 1, kRowY[1], "SEN66");
   textFitted(g, kValueX, kRowY[1], sensorStateText(m, buf, sizeof(buf)));
 
@@ -577,16 +582,15 @@ void drawSensorProblem(u8g2_t *g, const DisplayModel &m, Page page) {
   textCentered(g, 61, buf);
 }
 
-void drawResetCountdown(u8g2_t *g, const DisplayModel &m) {
+void drawHoldCountdown(u8g2_t *g, const DisplayModel &m) {
   u8g2_SetFont(g, kFontMedium);
-  textCentered(g, 10, "Zigbee reset");
+  textCentered(g, 10, m.holdAction == ZigbeeHoldAction::Pair ? "Zigbee pair" : "Zigbee reset");
   // One row lower than the other pages' rule: the "g" reaches row 12.
   u8g2_DrawHLine(g, 0, 14, kWidth);
 
   u8g2_SetFont(g, kFontSmall);
   textCentered(g, 27, "Keep holding");
-  uint32_t remainingMs =
-      m.resetHeldMs >= BUTTON_FACTORY_RESET_MS ? 0 : BUTTON_FACTORY_RESET_MS - m.resetHeldMs;
+  uint32_t remainingMs = m.buttonHeldMs >= BUTTON_HOLD_MS ? 0 : BUTTON_HOLD_MS - m.buttonHeldMs;
   char buf[8];
   snprintf(buf, sizeof(buf), "%lu", (unsigned long)((remainingMs + 999) / 1000));
   u8g2_SetFont(g, kFontLarge);
@@ -608,19 +612,21 @@ void drawBoot(u8g2_t *g) {
   textCentered(g, 56, "v" TINYAQ_FIRMWARE_VERSION);
 }
 
-void drawResetting(u8g2_t *g) {
+void drawForgetting(u8g2_t *g) {
   u8g2_ClearBuffer(g);
   u8g2_SetFont(g, kFontMedium);
-  textCentered(g, 26, "Resetting");
+  textCentered(g, 26, "Zigbee reset");
   u8g2_SetFont(g, kFontSmall);
-  textCentered(g, 42, "Pair again from");
-  textCentered(g, 56, "Home Assistant");
+  textCentered(g, 42, "Pairing forgotten");
+  char buf[24];
+  snprintf(buf, sizeof(buf), "Hold %lu s to pair", (unsigned long)(BUTTON_HOLD_MS / 1000));
+  textCentered(g, 56, buf);
 }
 
 void drawPage(u8g2_t *g, Page page, const DisplayModel &m) {
   u8g2_ClearBuffer(g);
-  if (m.resetHeldMs >= BUTTON_LONG_PRESS_HINT_MS) {
-    drawResetCountdown(g, m);
+  if (m.buttonHeldMs >= BUTTON_LONG_PRESS_HINT_MS) {
+    drawHoldCountdown(g, m);
     return;
   }
   if (page != Page::Status && page != Page::Device) {

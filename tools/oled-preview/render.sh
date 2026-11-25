@@ -30,7 +30,6 @@ done
 c++ -std=c++17 -O1 -Wall -Wextra \
   -I"$here/stubs" -I"$root/src" -I"$u8g2" \
   "$here/preview.cpp" "$root/src/screens.cpp" "$root/src/air_quality.cpp" \
-  "$root/src/oled_button_test/test_screens.cpp" \
   "$obj"/*.o -lz -o "$obj/preview"
 
 "$obj/preview" "$out"

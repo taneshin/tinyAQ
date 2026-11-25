@@ -65,9 +65,9 @@ void Display::showBoot() {
   flush();
 }
 
-void Display::showResetting() {
+void Display::showForgetting() {
   if (!present_) return;
-  screens::drawResetting(oled.getU8g2());
+  screens::drawForgetting(oled.getU8g2());
   flush();
 }
 
