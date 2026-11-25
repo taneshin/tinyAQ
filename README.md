@@ -157,7 +157,7 @@ A restart of the NanoC6 (crash, update, Zigbee reset) does not restart this lear
 
 ### Screens
 
-A short button press shows the next screen. The first four screens also rotate automatically: the dashboard stays for 10 s, the others for 5 s. Settings are in `src/config.h`.
+A short button press shows the next screen, in the order below, and the last one wraps back to the dashboard. The screens do not change by themselves: each stays until the button is pressed. To rotate the first four automatically, set `DISPLAY_AUTO_ROTATE` to `true` in `src/config.h`: the dashboard then stays for 10 s and the others for 5 s (`DISPLAY_DASHBOARD_MS`, `DISPLAY_SECONDARY_MS`), and Status and Device return to the dashboard after 30 s (`DISPLAY_STATUS_MS`).
 
 | Screen | Shows |
 | --- | --- |
@@ -165,8 +165,8 @@ A short button press shows the next screen. The first four screens also rotate a
 | US AQI | US AQI from PM2.5 (EPA breakpoints, 2024 revision), its category, and a six-segment scale. |
 | PM | PM1.0, PM2.5, PM4.0 and PM10 in ug/m3. |
 | VOC / NOx | Both indices in large digits. 100 (VOC) and 1 (NOx) are the 24 h average of your room; higher values mean more than usual. |
-| Status | Button only. Zigbee state, sensor state, sensor faults, and the time spent at 80+ and 90+ %RH. Returns to the dashboard after 30 s. |
-| Device | Button only. Uptime, sensor serial number, sensor firmware version, tinyAQ firmware version. Returns to the dashboard after 30 s. |
+| Status | Zigbee state, sensor state, sensor faults, and the time spent at 80+ and 90+ %RH. |
+| Device | Uptime, sensor serial number, sensor firmware version, tinyAQ firmware version. |
 
 | | |
 | --- | --- |

@@ -97,10 +97,12 @@ constexpr uint32_t HEALTH_FAULT_SAVE_INTERVAL_MS = 600000;
 // ---------------------------------------------------------------------------
 constexpr bool DISPLAY_TEMP_FAHRENHEIT = false;
 constexpr uint32_t DISPLAY_BOOT_SCREEN_MS = 2000;
-constexpr bool DISPLAY_AUTO_ROTATE = true;
+// false: a page stays until the button is pressed. true: the pages below rotate
+// on their own, using the dwell times that follow (they are unused when false).
+constexpr bool DISPLAY_AUTO_ROTATE = false;
 constexpr uint32_t DISPLAY_DASHBOARD_MS = 10000;  // main screen dwell time
 constexpr uint32_t DISPLAY_SECONDARY_MS = 5000;   // AQI / PM / VOC+NOx pages
-constexpr uint32_t DISPLAY_STATUS_MS = 30000;     // status page (button only)
+constexpr uint32_t DISPLAY_STATUS_MS = 30000;     // Status / Device pages, then back to the dashboard
 constexpr uint32_t DISPLAY_REFRESH_MS = 500;
 
 // ---------------------------------------------------------------------------
