@@ -1,4 +1,4 @@
-# AirMon
+# tinyAQ
 
 Firmware for a small indoor air quality monitor:
 
@@ -56,7 +56,7 @@ Everything else (toolchain, Arduino-ESP32 core, libraries) is pinned in `platfor
 Zigbee on the ESP32-C6 needs Arduino-ESP32 core 3.x. The project uses the community [pioarduino](https://github.com/pioarduino/platform-espressif32) platform, which tracks core 3.x; M5Stack's own NanoC6 PlatformIO instructions use it too.
 
 ```sh
-pio run                 # build
+pio run                 # build the firmware (env nanoc6)
 pio run -t upload       # build and flash over USB-C
 pio device monitor      # serial log at 115200 baud
 ```
@@ -70,16 +70,55 @@ The build uses the `zigbee.csv` partition table (4 MB flash, with the `zb_storag
 The controller is a single line in `src/config.h`:
 
 ```c
-#define AIRMON_OLED_CONTROLLER AIRMON_OLED_SSD1306   // or AIRMON_OLED_SH1106
+#define TINYAQ_OLED_CONTROLLER TINYAQ_OLED_SSD1306   // or TINYAQ_OLED_SH1106
 ```
 
 Most 1.3" modules are SH1106, even when the listing says SSD1306. Most 0.96" modules are SSD1306. To tell which one you have, flash once and look at the screen:
 
 - **Correct**: the frame lines touch both side edges evenly, and the text is crisp.
-- **Wrong** (SH1106 driven as SSD1306): the image is shifted by 2 pixels, and you see a column of random pixels on one edge. Sometimes only part of the screen updates. Switch to `AIRMON_OLED_SH1106`.
-- **Wrong** (SSD1306 driven as SH1106): the image is shifted the other way, or the screen stays dark or garbled. Switch to `AIRMON_OLED_SSD1306`.
+- **Wrong** (SH1106 driven as SSD1306): the image is shifted by 2 pixels, and you see a column of random pixels on one edge. Sometimes only part of the screen updates. Switch to `TINYAQ_OLED_SH1106`.
+- **Wrong** (SSD1306 driven as SH1106): the image is shifted the other way, or the screen stays dark or garbled. Switch to `TINYAQ_OLED_SSD1306`.
 
-Set `AIRMON_OLED_FLIP` in the same file to `true` to rotate the picture by 180 degrees. The OLED is found at I2C address 0x3C or 0x3D automatically.
+Set `TINYAQ_OLED_FLIP` in the same file to `true` to rotate the picture by 180 degrees. The OLED is found at I2C address 0x3C or 0x3D automatically.
+
+## Hardware test
+
+Before flashing the firmware, you can check the OLED and the button with a small test program. It uses the same pins and the same `TINYAQ_OLED_CONTROLLER` / `TINYAQ_OLED_FLIP` settings from `src/config.h`, but has no sensor or Zigbee code.
+
+```sh
+pio run -e oled-button-test -t upload   # build and flash the test
+pio device monitor                      # serial log at 115200 baud
+```
+
+What you should see:
+
+1. **Start screen**: "tinyAQ OLED test", "Press the button", and the controller and I2C address in use. A 1-pixel frame runs along all four edges, with a filled square in the top-left corner and an empty one in the bottom-right. If the frame is missing on one side, or a column of noise appears, switch the controller (see above). If the filled square is bottom-right, the picture is rotated; change `TINYAQ_OLED_FLIP`.
+2. **Press and hold**: "Button down" with a bar that fills over 1 s.
+3. **Short press** (release before the bar is full): "Button pressed" with a counter. Each press adds one and swaps between white-on-black and black-on-white.
+4. **Long press** (hold until the bar is full): a checkerboard over the whole panel with "Long press". Look for dead pixels.
+
+| | |
+| --- | --- |
+| ![Start](docs/screens/test-1-start.png) | ![Button down](docs/screens/test-2-button-down.png) |
+| ![Short press 1](docs/screens/test-3-short-press-1.png) | ![Short press 2](docs/screens/test-4-short-press-2.png) |
+| ![Long press](docs/screens/test-5-long-press.png) | |
+
+The serial log shows every event, so you can tell a dead screen from a dead button:
+
+```
+[test] tinyAQ OLED + button test
+[test] SDA G2, SCL G1, button G9, controller SSD1306
+[test] OLED found at 0x3C, driving it as SSD1306
+[test] button down
+[test] short press #1 (142 ms)
+[test] button down
+[test] long press #1
+[test] button up after long press (1630 ms)
+```
+
+If no OLED answers, the log says `ERROR: no OLED found at 0x3C/0x3D`, lists every I2C address that does answer, and keeps looking every 3 s, so you can fix the wiring with the test running. Button events are still logged.
+
+When the test passes, flash the firmware with `pio run -e nanoc6 -t upload`.
 
 ## Using it
 
@@ -153,24 +192,24 @@ A new device starts looking for a network as soon as it is powered. A device tha
 
 1. In Home Assistant, go to **Settings > Devices & services > Zigbee Home Automation > Add device**. This opens the network for joining.
 2. Power the NanoC6, or hold its button for 5 s if it was paired before.
-3. The device appears as `AirMon AirMon-SEN66`. Temperature, humidity, carbon dioxide and PM2.5 become normal sensor entities with units.
+3. The device appears as `tinyAQ tinyAQ-SEN66`. Temperature, humidity, carbon dioxide and PM2.5 become normal sensor entities with units.
 4. PM1.0, PM10, VOC index and NOx index appear as sensors named after their descriptions. ZHA cannot assign a unit to Analog Input values, so these show plain numbers. ZHA may also create an extra "Identify" button; pressing it blinks the LED white.
 
 ### Zigbee2MQTT
 
-Zigbee2MQTT would detect the device without help, but it would name the four Analog Input values generically. The converter in `z2m/airmon.mjs` names them `pm1`, `pm10`, `voc_index` and `nox_index`, with units:
+Zigbee2MQTT would detect the device without help, but it would name the four Analog Input values generically. The converter in `z2m/tinyaq.mjs` names them `pm1`, `pm10`, `voc_index` and `nox_index`, with units:
 
-1. Copy `z2m/airmon.mjs` into the `external_converters` folder in your Zigbee2MQTT data directory (create the folder if it does not exist), then restart Zigbee2MQTT (2.x).
+1. Copy `z2m/tinyaq.mjs` into the `external_converters` folder in your Zigbee2MQTT data directory (create the folder if it does not exist), then restart Zigbee2MQTT (2.x).
 2. Click **Permit join** in the Zigbee2MQTT frontend.
 3. Power the NanoC6, or hold its button for 5 s if it was paired before.
-4. The device appears as model `AirMon-SEN66` with temperature, humidity, co2, pm25, pm1, pm10, voc_index and nox_index. If it was paired before you added the converter, open the device and click **Reconfigure**.
+4. The device appears as model `tinyAQ-SEN66` with temperature, humidity, co2, pm25, pm1, pm10, voc_index and nox_index. If it was paired before you added the converter, open the device and click **Reconfigure**.
 
 ## Troubleshooting
 
 | Symptom | Things to check |
 | --- | --- |
 | OLED stays dark | The serial log says `[display] no OLED found at 0x3C/0x3D`: check VCC/GND, swapped SDA/SCL, and that the OLED is on 3.3 V. |
-| Image shifted, garbage column or noise on the OLED | Wrong controller; switch `AIRMON_OLED_CONTROLLER` (see above). |
+| Image shifted, garbage column or noise on the OLED | Wrong controller; switch `TINYAQ_OLED_CONTROLLER` (see above). |
 | `SEN66 Not found` | 3.3 V on SEN66 pin 1, SDA/SCL not swapped (pin 3 = SDA, pin 4 = SCL), pull-ups present. The serial log shows the exact I2C error. |
 | `Sensor error` now and then | Long or thin cable, a weak 3.3 V supply (the SEN66 pulls 350 mA peaks), or missing pull-ups. |
 | Status shows `FAULT` | The SEN66 device status reports a fan, RH/T, gas, CO2 or PM fault. A blocked fan is the common case. Power-cycle the device; replace the sensor if the fault persists. |
@@ -195,7 +234,8 @@ Use `pio device monitor` for the serial log. It prints all readings every 10 s a
 | `src/led.*` | RGB LED patterns |
 | `src/button.*` | Debounced short and long press |
 | `src/zigbee_link.*` | Zigbee endpoints, reporting, identify, factory reset |
-| `z2m/airmon.mjs` | Zigbee2MQTT external converter |
+| `src/oled_button_test/` | Standalone OLED + button test, built only by `pio run -e oled-button-test` (see Hardware test) |
+| `z2m/tinyaq.mjs` | Zigbee2MQTT external converter |
 | `tools/oled-preview/` | Renders the screens to PNG on a computer (`tools/oled-preview/render.sh <dir>`; needs a C++ compiler and zlib) |
 
 ## Credits and licenses

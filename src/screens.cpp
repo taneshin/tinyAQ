@@ -401,10 +401,10 @@ namespace screens {
 void drawBoot(u8g2_t *g) {
   u8g2_ClearBuffer(g);
   u8g2_SetFont(g, kFontLarge);
-  textCentered(g, 26, "AirMon");
+  textCentered(g, 26, "tinyAQ");
   u8g2_SetFont(g, kFontSmall);
   textCentered(g, 42, "SEN66 + NanoC6");
-  textCentered(g, 56, "v" AIRMON_FIRMWARE_VERSION);
+  textCentered(g, 56, "v" TINYAQ_FIRMWARE_VERSION);
 }
 
 void drawResetting(u8g2_t *g) {

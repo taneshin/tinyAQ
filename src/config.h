@@ -1,10 +1,10 @@
-// Build-time configuration for AirMon. Everything a user is expected to tweak
+// Build-time configuration for tinyAQ. Everything a user is expected to tweak
 // lives in this file.
 #pragma once
 
 #include <Arduino.h>
 
-#define AIRMON_FIRMWARE_VERSION "1.0.0"
+#define TINYAQ_FIRMWARE_VERSION "1.0.0"
 
 // ---------------------------------------------------------------------------
 // OLED controller
@@ -15,14 +15,14 @@
 //              image shifted by 2 px with a garbage column on one edge)
 // If the picture is shifted, garbled or only partly drawn, switch this line.
 // ---------------------------------------------------------------------------
-#define AIRMON_OLED_SSD1306 1
-#define AIRMON_OLED_SH1106 2
-#ifndef AIRMON_OLED_CONTROLLER
-#define AIRMON_OLED_CONTROLLER AIRMON_OLED_SSD1306
+#define TINYAQ_OLED_SSD1306 1
+#define TINYAQ_OLED_SH1106 2
+#ifndef TINYAQ_OLED_CONTROLLER
+#define TINYAQ_OLED_CONTROLLER TINYAQ_OLED_SSD1306
 #endif
 
 // Rotate the picture by 180 degrees (for mounting the screen upside down).
-#define AIRMON_OLED_FLIP false
+#define TINYAQ_OLED_FLIP false
 
 // ---------------------------------------------------------------------------
 // Pins (M5Stack NanoC6, from the core's m5stack_nanoc6 variant which matches
@@ -88,8 +88,8 @@ constexpr uint32_t BUTTON_FACTORY_RESET_MS = 5000;    // Zigbee factory reset
 // ---------------------------------------------------------------------------
 // Zigbee
 // ---------------------------------------------------------------------------
-#define ZIGBEE_MANUFACTURER "AirMon"
-#define ZIGBEE_MODEL "AirMon-SEN66"
+#define ZIGBEE_MANUFACTURER "tinyAQ"
+#define ZIGBEE_MODEL "tinyAQ-SEN66"
 
 constexpr uint8_t ZB_EP_TEMP_HUMIDITY = 10;
 constexpr uint8_t ZB_EP_CO2 = 11;

@@ -1,4 +1,4 @@
-// AirMon: SEN66 air quality monitor on an M5Stack NanoC6 with a 128x64 OLED,
+// tinyAQ: SEN66 air quality monitor on an M5Stack NanoC6 with a 128x64 OLED,
 // reporting to Home Assistant over Zigbee.
 //
 // Button: short press = next screen, hold 5 s = Zigbee factory reset (re-pair).
@@ -46,7 +46,7 @@ LedPattern ledPatternFor(SensorState state) {
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("\nAirMon v%s\n", AIRMON_FIRMWARE_VERSION);
+  Serial.printf("\ntinyAQ v%s\n", TINYAQ_FIRMWARE_VERSION);
 
   led.begin();
   button.begin(PIN_BUTTON);

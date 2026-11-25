@@ -1,4 +1,4 @@
-// Zigbee2MQTT external converter for the AirMon SEN66 monitor.
+// Zigbee2MQTT external converter for the tinyAQ SEN66 monitor.
 //
 // Temperature, humidity, CO2 and PM2.5 use standard clusters. PM1.0, PM10 and
 // the VOC / NOx indices have no standard cluster and are sent as Analog Input
@@ -66,9 +66,9 @@ const analogInputsExtend = {
 const reporting = {min: 10, max: 300};
 
 export default {
-    zigbeeModel: ["AirMon-SEN66"],
-    model: "AirMon-SEN66",
-    vendor: "AirMon",
+    zigbeeModel: ["tinyAQ-SEN66"],
+    model: "tinyAQ-SEN66",
+    vendor: "tinyAQ",
     description: "DIY air quality monitor (M5Stack NanoC6 + Sensirion SEN66)",
     extend: [
         m.temperature({reporting: {...reporting, change: 20}}),

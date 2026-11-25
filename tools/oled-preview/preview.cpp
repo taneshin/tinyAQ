@@ -1,11 +1,13 @@
-// Renders every screen of src/screens.cpp into PNG files, so the UI can be
-// checked pixel by pixel without hardware. Run tools/oled-preview/render.sh.
+// Renders every screen of src/screens.cpp and of the OLED + button test
+// (src/oled_button_test) into PNG files, so the UI can be checked pixel by
+// pixel without hardware. Run tools/oled-preview/render.sh.
 
 #include <zlib.h>
 
 #include <string>
 #include <vector>
 
+#include "oled_button_test/test_screens.h"
 #include "screens.h"
 
 namespace {
@@ -168,6 +170,17 @@ int main(int argc, char **argv) {
 
   screens::drawResetting(&g);
   save("16-resetting");
+
+  test_screens::drawStart(&g, "SSD1306", 0x3C);
+  save("test-1-start");
+  test_screens::drawHeld(&g, 400, 1000);
+  save("test-2-button-down");
+  test_screens::drawShortPress(&g, 1);
+  save("test-3-short-press-1");
+  test_screens::drawShortPress(&g, 2);
+  save("test-4-short-press-2");
+  test_screens::drawLongPress(&g, 1);
+  save("test-5-long-press");
 
   printf("wrote previews to %s\n", out.c_str());
   return failures == 0 ? 0 : 1;
