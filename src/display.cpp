@@ -80,7 +80,8 @@ void Display::nextScreen(uint32_t now) {
 uint32_t Display::dwellMs() const {
   switch (page_) {
     case Page::Dashboard: return DISPLAY_DASHBOARD_MS;
-    case Page::Status: return DISPLAY_STATUS_MS;
+    case Page::Status:
+    case Page::Device: return DISPLAY_STATUS_MS;
     default: return DISPLAY_SECONDARY_MS;
   }
 }
@@ -89,7 +90,7 @@ void Display::update(uint32_t now, const DisplayModel &model) {
   if (!present_) return;
 
   if (DISPLAY_AUTO_ROTATE && now - pageSinceMs_ >= dwellMs()) {
-    // The status page is only reached with the button; leave it for the
+    // The status pages are only reached with the button; leave them for the
     // dashboard instead of continuing the rotation from there.
     uint8_t next = (uint8_t)page_ + 1;
     page_ = next < kAutoRotatePages ? (Page)next : Page::Dashboard;

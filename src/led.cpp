@@ -71,6 +71,19 @@ void StatusLed::update(uint32_t now) {
     case LedPattern::SensorError:
       write(blink(now, 1000) ? scale({255, 0, 0}, 255) : Rgb{0, 0, 0});
       break;
+    case LedPattern::SensorFault: {
+      // A fault flag is set: the remaining values' colour (off if none),
+      // interrupted by red-dark-red-dark every 3 s. Distinct from the even
+      // red blink of a sensor that does not answer.
+      uint32_t phase = now % 3000;
+      if (phase < 800) {
+        bool red = phase < 200 || (phase >= 400 && phase < 600);
+        write(red ? scale({255, 0, 0}, 255) : Rgb{0, 0, 0});
+      } else {
+        write(scale(airQualityColor_, 255));
+      }
+      break;
+    }
     case LedPattern::Identify:
     case LedPattern::FactoryReset:
       write(blink(now, 300) ? scale({255, 255, 255}, 255) : Rgb{0, 0, 0});

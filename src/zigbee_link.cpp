@@ -37,24 +37,72 @@ class AnalogSensorEP : public ZigbeeAnalog {
   }
 };
 
-ZigbeeTempSensor zbClimate(ZB_EP_TEMP_HUMIDITY);
+// The library's temperature and humidity setters cannot write the ZCL
+// invalid values (0x8000, 0xFFFF) and truncate instead of rounding.
+class ClimateEP : public ZigbeeTempSensor {
+ public:
+  using ZigbeeTempSensor::ZigbeeTempSensor;
+
+  bool writeTemperature(float celsius) {
+    int16_t value = isValid(celsius) ? (int16_t)lroundf(celsius * 100.0f) : INT16_MIN;
+    return setClusterAttribute(ESP_ZB_ZCL_CLUSTER_ID_TEMP_MEASUREMENT,
+                               ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
+                               ESP_ZB_ZCL_ATTR_TEMP_MEASUREMENT_VALUE_ID,
+                               &value) == ESP_ZB_ZCL_STATUS_SUCCESS;
+  }
+
+  bool writeHumidity(float rh) {
+    uint16_t value = isValid(rh) ? (uint16_t)lroundf(rh * 100.0f) : UINT16_MAX;
+    return setClusterAttribute(ESP_ZB_ZCL_CLUSTER_ID_REL_HUMIDITY_MEASUREMENT,
+                               ESP_ZB_ZCL_CLUSTER_SERVER_ROLE,
+                               ESP_ZB_ZCL_ATTR_REL_HUMIDITY_MEASUREMENT_VALUE_ID,
+                               &value) == ESP_ZB_ZCL_STATUS_SUCCESS;
+  }
+};
+
+ClimateEP zbClimate(ZB_EP_TEMP_HUMIDITY);
 ZigbeeCarbonDioxideSensor zbCo2(ZB_EP_CO2);
 ZigbeePM25Sensor zbPm25(ZB_EP_PM25);
 AnalogSensorEP zbPm1(ZB_EP_PM1);
 AnalogSensorEP zbPm10(ZB_EP_PM10);
 AnalogSensorEP zbVoc(ZB_EP_VOC);
 AnalogSensorEP zbNox(ZB_EP_NOX);
+ZigbeeBinary zbSuspect(ZB_EP_SUSPECT);
 
 bool started = false;
 bool reportingConfigured = false;
 uint32_t lastPushMs = 0;
 volatile uint32_t identifyUntilMs = 0;
 
-// Last values handed to the stack, so unchanged values are not re-written.
-struct Pushed {
-  float temperature = NAN, humidity = NAN, co2 = NAN, pm25 = NAN;
-  float pm1 = NAN, pm10 = NAN, voc = NAN, nox = NAN;
-} pushed;
+// One reported attribute. CO2, PM and the Analog Inputs are floats, whose
+// ZCL invalid value is NaN; the setters pass NAN through unchanged.
+struct Channel {
+  bool (*write)(float value);  // NAN writes the ZCL invalid value
+  bool (*report)();
+  bool reportEveryChange;      // on/off values: report each change at once
+  float sent = NAN;            // last value written
+  bool written = false;
+  bool reportDue = false;
+  uint32_t lastReportMs = 0;
+  bool recovered = false;          // came back from unknown at recoveredMs
+  uint32_t recoveredMs = 0;        // see ZB_REPORT_RECOVERY_MS
+};
+
+enum ChannelId : uint8_t {
+  kTemperature, kHumidity, kCo2, kPm25, kPm1, kPm10, kVoc, kNox, kSuspect, kChannelCount
+};
+
+Channel channels[kChannelCount] = {
+    {[](float v) { return zbClimate.writeTemperature(v); }, [] { return zbClimate.reportTemperature(); }, false},
+    {[](float v) { return zbClimate.writeHumidity(v); }, [] { return zbClimate.reportHumidity(); }, false},
+    {[](float v) { return zbCo2.setCarbonDioxide(v); }, [] { return zbCo2.report(); }, false},
+    {[](float v) { return zbPm25.setPM25(v); }, [] { return zbPm25.report(); }, false},
+    {[](float v) { return zbPm1.setAnalogInput(v); }, [] { return zbPm1.reportAnalogInput(); }, false},
+    {[](float v) { return zbPm10.setAnalogInput(v); }, [] { return zbPm10.reportAnalogInput(); }, false},
+    {[](float v) { return zbVoc.setAnalogInput(v); }, [] { return zbVoc.reportAnalogInput(); }, false},
+    {[](float v) { return zbNox.setAnalogInput(v); }, [] { return zbNox.reportAnalogInput(); }, false},
+    {[](float v) { return zbSuspect.setBinaryInput(v != 0.0f); }, [] { return zbSuspect.reportBinaryInput(); }, true},
+};
 
 void onIdentify(uint16_t seconds) {
   // Runs in the Zigbee task; only touch a plain word.
@@ -75,14 +123,33 @@ void setupAnalog(AnalogSensorEP &ep, const char *description, float max,
 
 float round1(float v) { return roundf(v * 10.0f) / 10.0f; }
 
-// Writes `value` through `setter` if it is valid and differs from `last`.
-template <typename Setter>
-void push(float value, float &last, Setter setter) {
-  if (!isValid(value) || value == last) {
-    return;
+// Writes `value` (NAN = unknown) if it differs from what was last written.
+void push(Channel &c, float value, uint32_t now) {
+  bool valid = isValid(value);
+  bool validityChanged = !c.written || valid != isValid(c.sent);
+  if (validityChanged || (valid && value != c.sent)) {
+    if (!c.write(value)) {
+      return;
+    }
+    // The stack reports on its own once a value moves by the reportable
+    // change, which a change to or from NaN never does. Report those (and
+    // on/off changes, and changes soon after a value came back) explicitly,
+    // at most once per minimum interval.
+    bool recovering = c.recovered && now - c.recoveredMs < ZB_REPORT_RECOVERY_MS;
+    if (validityChanged || c.reportEveryChange || recovering) {
+      c.reportDue = true;
+    }
+    if (validityChanged) {
+      c.recovered = valid && c.written;
+      c.recoveredMs = now;
+    }
+    c.sent = value;
+    c.written = true;
   }
-  if (setter(value)) {
-    last = value;
+  if (c.reportDue && now - c.lastReportMs >= ZB_REPORT_MIN_S * 1000UL) {
+    c.report();  // best effort; the periodic report follows anyway
+    c.reportDue = false;
+    c.lastReportMs = now;
   }
 }
 
@@ -100,7 +167,8 @@ void configureReporting() {
 }  // namespace
 
 void ZigbeeLink::begin() {
-  ZigbeeEP *all[] = {&zbClimate, &zbCo2, &zbPm25, &zbPm1, &zbPm10, &zbVoc, &zbNox};
+  ZigbeeEP *all[] = {&zbClimate, &zbCo2, &zbPm25, &zbPm1,
+                     &zbPm10,    &zbVoc, &zbNox,  &zbSuspect};
   for (ZigbeeEP *ep : all) {
     ep->setManufacturerAndModel(ZIGBEE_MANUFACTURER, ZIGBEE_MODEL);
   }
@@ -117,6 +185,8 @@ void ZigbeeLink::begin() {
   setupAnalog(zbPm10, "PM10", 1000, 0.1f);
   setupAnalog(zbVoc, "VOC index", 500, 1);
   setupAnalog(zbNox, "NOx index", 500, 1);
+  zbSuspect.addBinaryInput();
+  zbSuspect.setBinaryInputDescription("Readings suspect");
 
   for (ZigbeeEP *ep : all) {
     Zigbee.addEndpoint(ep);
@@ -128,7 +198,7 @@ void ZigbeeLink::begin() {
   Serial.printf("[zigbee] %s\n", started ? "started, joining" : "failed to start");
 }
 
-void ZigbeeLink::update(uint32_t now, const Readings &r) {
+void ZigbeeLink::update(uint32_t now, const Readings &r, bool suspect) {
   if (!started || !Zigbee.connected()) {
     return;
   }
@@ -144,14 +214,14 @@ void ZigbeeLink::update(uint32_t now, const Readings &r) {
 
   // Round to the resolution users see so sensor noise below it does not
   // turn into attribute churn.
-  push(round1(r.temperature), pushed.temperature, [](float v) { return zbClimate.setTemperature(v); });
-  push(round1(r.humidity), pushed.humidity, [](float v) { return zbClimate.setHumidity(v); });
-  push(roundf(r.co2), pushed.co2, [](float v) { return zbCo2.setCarbonDioxide(v); });
-  push(round1(r.pm25), pushed.pm25, [](float v) { return zbPm25.setPM25(v); });
-  push(round1(r.pm1), pushed.pm1, [](float v) { return zbPm1.setAnalogInput(v); });
-  push(round1(r.pm10), pushed.pm10, [](float v) { return zbPm10.setAnalogInput(v); });
-  push(roundf(r.vocIndex), pushed.voc, [](float v) { return zbVoc.setAnalogInput(v); });
-  push(roundf(r.noxIndex), pushed.nox, [](float v) { return zbNox.setAnalogInput(v); });
+  const float values[kChannelCount] = {
+      round1(r.temperature), round1(r.humidity), roundf(r.co2),
+      round1(r.pm25),        round1(r.pm1),      round1(r.pm10),
+      roundf(r.vocIndex),    roundf(r.noxIndex), suspect ? 1.0f : 0.0f,
+  };
+  for (uint8_t i = 0; i < kChannelCount; i++) {
+    push(channels[i], values[i], now);
+  }
 }
 
 ZigbeeState ZigbeeLink::state() const {

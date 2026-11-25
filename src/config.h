@@ -45,15 +45,52 @@ constexpr uint32_t I2C_FREQUENCY_HZ = 100000;
 // The SEN66 produces one sample per second; poll its data-ready flag faster
 // than that so samples are picked up promptly.
 constexpr uint32_t SENSOR_DATA_READY_POLL_MS = 250;
-constexpr uint32_t SENSOR_RETRY_INTERVAL_MS = 5000;  // re-probe when absent
 constexpr uint32_t SENSOR_STALL_TIMEOUT_MS = 5000;   // no new sample = error
-constexpr uint32_t SENSOR_STATUS_INTERVAL_MS = 10000;
 constexpr uint8_t SENSOR_MAX_CONSECUTIVE_ERRORS = 3;
+// While the sensor keeps failing, wait 5 s, 10 s, 20 s, ... up to 5 min
+// between attempts. After this long without a failure the wait starts at 5 s
+// again.
+constexpr uint32_t SENSOR_RETRY_MIN_MS = 5000;
+constexpr uint32_t SENSOR_RETRY_MAX_MS = 300000;
+constexpr uint32_t SENSOR_STABLE_MS = 300000;
+// Device status (fault flags) is read and cleared this often. A fault keeps
+// its values blanked until two reads in a row come back clean.
+constexpr uint32_t SENSOR_STATUS_INTERVAL_MS = 10000;
+// A fan speed warning that stays set this long means a weak supply or a
+// failing fan: shown as "check power/fan".
+constexpr uint32_t SENSOR_SPEED_WARNING_PERSIST_MS = 60000;
 // NOx index needs ~11 s after start, CO2 ~6 s. Used for the warm-up bar.
 constexpr uint32_t SENSOR_WARMUP_EXPECTED_MS = 12000;
 // Leave the warm-up screen even if some value never becomes available, so a
 // single failed sub-sensor does not hide the others.
 constexpr uint32_t SENSOR_WARMUP_MAX_MS = 60000;
+// PM values are within specification 30 s after measurement starts; they are
+// held back from Zigbee until then.
+constexpr uint32_t SENSOR_PM_STARTUP_MS = 30000;
+
+// Temperature compensation (Sensirion "STAR" offset, slot 0). Leave at 0 unless
+// the reference-thermometer check in the README shows an offset larger than
+// 0.5 degC. Offset in degC (negative if tinyAQ reads warm), slope in degC per
+// degC, time constant in seconds. Re-applied at every sensor start because the
+// sensor forgets it on reset or power loss. Humidity is recomputed by the
+// sensor from the compensated temperature.
+constexpr float SENSOR_TEMP_OFFSET_C = 0.0f;
+constexpr float SENSOR_TEMP_SLOPE = 0.0f;
+constexpr uint16_t SENSOR_TEMP_TIME_CONSTANT_S = 0;
+
+// ---------------------------------------------------------------------------
+// High humidity (Sensirion: 20-80 %RH recommended, 90 %RH short-term maximum,
+// never condensing)
+// ---------------------------------------------------------------------------
+constexpr float HUMIDITY_HIGH_RH = 80.0f;       // counted; warning after 1 h
+constexpr float HUMIDITY_VERY_HIGH_RH = 90.0f;  // counted; strong warning
+constexpr float HUMIDITY_CONDENSING_RH = 95.0f; // every reading suspect
+constexpr float HUMIDITY_HYSTERESIS_RH = 2.0f;  // a warning ends this far below
+constexpr uint32_t HUMIDITY_HIGH_WARNING_S = 3600;
+// Exposure and fault counters are kept in flash. Save at most this often, or
+// sooner (but not more often than the second interval) after a new fault.
+constexpr uint32_t HEALTH_SAVE_INTERVAL_MS = 3600000;
+constexpr uint32_t HEALTH_FAULT_SAVE_INTERVAL_MS = 600000;
 
 // ---------------------------------------------------------------------------
 // Display
@@ -98,6 +135,7 @@ constexpr uint8_t ZB_EP_PM1 = 13;
 constexpr uint8_t ZB_EP_PM10 = 14;
 constexpr uint8_t ZB_EP_VOC = 15;
 constexpr uint8_t ZB_EP_NOX = 16;
+constexpr uint8_t ZB_EP_SUSPECT = 17;
 
 // Default reporting: at most every REPORT_MIN_S on change, at least every
 // REPORT_MAX_S. ZHA and Zigbee2MQTT usually overwrite this during interview.
@@ -109,3 +147,7 @@ constexpr uint16_t ZB_REPORT_DELTA_CO2_PPM = 25;
 constexpr float ZB_REPORT_DELTA_PM = 1.0f;
 constexpr float ZB_REPORT_DELTA_INDEX = 1.0f;
 constexpr uint32_t ZB_UPDATE_INTERVAL_MS = 1000;
+// After a value comes back from "unknown", report its changes explicitly for
+// this long (ZHA's maximum report interval): the stack's own change detection
+// may still compare against the invalid value until its next periodic report.
+constexpr uint32_t ZB_REPORT_RECOVERY_MS = 900000;

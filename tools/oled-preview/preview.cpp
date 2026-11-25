@@ -79,7 +79,20 @@ DisplayModel typical() {
   m.readings.co2 = 612;
   m.zigbee = ZigbeeState::Joined;
   m.sensorSerial = "8D2A6F1C7B3E0459";
+  m.sensorFirmware = "4.0";
   m.uptimeSeconds = 2 * 86400 + 3 * 3600 + 25 * 60;
+  m.health.secondsHighRh = 12 * 3600 + 40 * 60;
+  m.health.secondsVeryHighRh = 25 * 60;
+  return m;
+}
+
+// Humid tropical room: `rh` with the matching warning.
+DisplayModel humid(float rh, HumidityWarning warning) {
+  DisplayModel m = typical();
+  m.readings.temperature = 29.6f;
+  m.readings.humidity = rh;
+  m.humidityWarning = warning;
+  m.suspect = warning == HumidityWarning::Condensing;
   return m;
 }
 
@@ -137,9 +150,13 @@ int main(int argc, char **argv) {
   page("08-gas", Page::Gas, m);
   page("09-status", Page::Status, m);
 
+  // Every fault at once, with counts: the longest the fault row can get.
   DisplayModel faulty = typical();
-  faulty.faults.fan = true;
-  faulty.faults.pm = true;
+  faulty.faults.fan = faulty.faults.rht = faulty.faults.gas = true;
+  faulty.faults.co2 = faulty.faults.pm = faulty.faults.checkPowerFan = true;
+  for (uint16_t &count : faulty.health.faultCounts) count = 3;
+  faulty.health.faultCounts[0] = 12;
+  faulty.suspect = true;
   faulty.zigbee = ZigbeeState::Searching;
   page("10-status-faults", Page::Status, faulty);
 
@@ -170,6 +187,46 @@ int main(int argc, char **argv) {
 
   screens::drawResetting(&g);
   save("16-resetting");
+
+  // A fan fault blanks every value (Sensirion: all values most likely wrong).
+  DisplayModel fanFault = typical();
+  fanFault.readings = Readings();
+  fanFault.faults.fan = true;
+  fanFault.suspect = true;
+  page("17-dashboard-fan-fault", Page::Dashboard, fanFault);
+
+  // A PM fault blanks PM only; with Zigbee pairing the header holds both marks.
+  DisplayModel pmFault = typical();
+  pmFault.readings.pm1 = pmFault.readings.pm25 = NAN;
+  pmFault.readings.pm4 = pmFault.readings.pm10 = NAN;
+  pmFault.faults.pm = true;
+  pmFault.suspect = true;
+  pmFault.zigbee = ZigbeeState::Searching;
+  page("18-dashboard-pm-fault-pairing", Page::Dashboard, pmFault);
+  page("19-particles-fault", Page::Particles, pmFault);
+
+  page("20-dashboard-humidity-high", Page::Dashboard, humid(84, HumidityWarning::High));
+  page("21-dashboard-humidity-very-high", Page::Dashboard,
+       humid(92, HumidityWarning::VeryHigh));
+  DisplayModel condensing = humid(97, HumidityWarning::Condensing);
+  page("22-dashboard-condensing", Page::Dashboard, condensing);
+
+  // Past faults (not active now) while the 80 %RH warning is on.
+  DisplayModel counters = humid(84, HumidityWarning::High);
+  counters.health.secondsHighRh = 140 * 3600;
+  counters.health.secondsVeryHighRh = 6 * 3600;
+  counters.health.faultCounts[(int)FaultKind::Fan] = 1;
+  counters.health.faultCounts[(int)FaultKind::Pm] = 2;
+  page("23-status-counters", Page::Status, counters);
+
+  DisplayModel power = typical();
+  power.faults.fanSpeedWarning = power.faults.checkPowerFan = true;
+  power.health.faultCounts[(int)FaultKind::Power] = 1;
+  power.suspect = true;
+  page("24-status-check-power", Page::Status, power);
+
+  page("25-status-condensing", Page::Status, condensing);
+  page("26-device", Page::Device, m);
 
   test_screens::drawStart(&g, "SSD1306", 0x3C);
   save("test-1-start");

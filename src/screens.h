@@ -16,18 +16,25 @@ struct DisplayModel {
   SensorState sensorState = SensorState::Starting;
   Readings readings;
   SensorFaults faults;
+  // A fault, a power/fan warning or condensing humidity: shown values may be
+  // wrong too.
+  bool suspect = false;
+  HumidityWarning humidityWarning = HumidityWarning::None;
+  HealthStats health;
   uint8_t warmupPercent = 0;
   uint32_t sensorRetryInSeconds = 0;
   const char *sensorError = "";
   const char *sensorSerial = "";
+  const char *sensorFirmware = "";
   ZigbeeState zigbee = ZigbeeState::Searching;
   uint32_t resetHeldMs = 0;  // button hold time, for the reset countdown
   uint32_t uptimeSeconds = 0;
 };
 
-// Pages in button order. Auto-rotation cycles the first kAutoRotatePages.
-enum class Page : uint8_t { Dashboard, Aqi, Particles, Gas, Status };
-constexpr uint8_t kPageCount = 5;
+// Pages in button order. Auto-rotation cycles the first kAutoRotatePages;
+// the rest are reached with the button only.
+enum class Page : uint8_t { Dashboard, Aqi, Particles, Gas, Status, Device };
+constexpr uint8_t kPageCount = 6;
 constexpr uint8_t kAutoRotatePages = 4;
 
 namespace screens {

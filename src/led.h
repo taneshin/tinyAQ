@@ -9,6 +9,7 @@ enum class LedPattern : uint8_t {
   AirQuality,    // solid colour for the current air quality
   WarmingUp,     // slow blue breathing
   SensorError,   // red blink
+  SensorFault,   // air-quality colour with a red double flash every 3 s
   Identify,      // fast white blink (Zigbee identify request)
   FactoryReset,  // fast white blink while the reset button is held
 };
