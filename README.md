@@ -118,7 +118,7 @@ A restart of the NanoC6 (crash, update, Zigbee reset) does not restart this lear
 
 ### Screens
 
-A short button press shows the next screen, in the order below, and the last one wraps back to the dashboard. The screens do not change by themselves: each stays until the button is pressed. To rotate the first four automatically, set `DISPLAY_AUTO_ROTATE` to `true` in `src/config.h`: the dashboard then stays for 10 s and the others for 5 s (`DISPLAY_DASHBOARD_MS`, `DISPLAY_SECONDARY_MS`), and Status and Device return to the dashboard after 30 s (`DISPLAY_STATUS_MS`).
+A short button press shows the next screen, in the order below, and the last one wraps back to the dashboard. The readings on screen refresh every 2 s (`DISPLAY_REFRESH_MS`); a button press, the hold countdown and a change of sensor or Zigbee state show at once. The screens do not change by themselves: each stays until the button is pressed. To rotate the first four automatically, set `DISPLAY_AUTO_ROTATE` to `true` in `src/config.h`: the dashboard then stays for 10 s and the others for 5 s (`DISPLAY_DASHBOARD_MS`, `DISPLAY_SECONDARY_MS`), and Status and Device return to the dashboard after 30 s (`DISPLAY_STATUS_MS`).
 
 | Screen | Shows |
 | --- | --- |
@@ -209,11 +209,15 @@ The NanoC6 joins as a mains-powered Zigbee end device (receiver always on). It n
 | 16 | Analog Input, description "NOx index" | index |
 | 17 | Binary Input (0x000F), description "Readings suspect" | on / off |
 
-Zigbee has no standard clusters for PM1.0, PM10 or the Sensirion indices, so those four values are sent as Analog Input endpoints. PM4.0 is shown on the display only.
+Zigbee has no standard clusters for PM1.0, PM10 or the Sensirion indices, so those four values are sent as Analog Input endpoints, with their unit in the Engineering Units attribute (ug/m3 for PM, none for the indices). PM4.0 is shown on the display only.
+
+Temperature and humidity are sent in steps of 0.1. CO2, the PM values and the indices are sent as whole numbers: a decimal of PM is well below the sensor's accuracy, and a whole number is also the only kind of value Zigbee's floating-point PM2.5 attribute carries exactly (12.3 would show up in ZHA as 12.300000190734863).
 
 When a value is not available (warm-up, a sensor fault, a sensor failure), the device reports Zigbee's "invalid" value for it, and Home Assistant shows the sensor as unknown instead of keeping the last number. PM values are held back for the first 30 s after the sensor starts. "Readings suspect" is on while the sensor reports a fault, while a fan speed warning lasts, or at 95+ %RH.
 
-The device reports a value at most every 10 s when it changes by at least 0.2 degC, 1 %RH, 25 ppm CO2, 1 ug/m3 PM, or 1 index point. It reports every 5 minutes regardless. ZHA and Zigbee2MQTT may replace these settings with their own when they configure the device.
+A value that changes by at least 0.2 degC, 1 %RH, 10 ppm CO2, 1 ug/m3 PM or 1 index point reaches Home Assistant within 5 s, and every value is reported at least every 5 minutes (the `ZB_REPORT_*` settings in `src/config.h`). The device takes a new sample every second.
+
+The coordinator may change these reporting settings when it configures the device, but only towards more frequent reports. During pairing, ZHA asks for each measurement to be reported at most every 30 s and at least every 15 minutes (ZHA has no setting for this): the device keeps its own 5 s minimum and ZHA's 15-minute maximum, and logs `configured reporting raised to the device's floor` on the serial port. A coordinator asking for smaller changes (ZHA wants every 1 ppm of CO2 and 0.1 ug/m3 of PM2.5) gets them. The Zigbee2MQTT converter below uses the device's settings.
 
 Zigbee is off until you pair the device: hold its button for 5 s while the coordinator accepts new devices. A paired device stays on its network across power cycles. To move it to another network, hold the button 5 s to forget the current one, then hold 5 s again to pair.
 
@@ -222,16 +226,20 @@ Zigbee is off until you pair the device: hold its button for 5 s while the coord
 1. In Home Assistant, go to **Settings > Devices & services > Zigbee Home Automation > Add device**. This opens the network for joining.
 2. Hold the NanoC6's button for 5 s, until the countdown titled **Zigbee pair** ends. The device then looks for the network for up to 3 minutes (`ZB?` in the header). If the countdown says **Zigbee reset** instead, the device is still paired to another network: let the reset finish, then hold the button 5 s again.
 3. The device appears as `tinyAQ tinyAQ-SEN66`. Temperature, humidity, carbon dioxide and PM2.5 become normal sensor entities with units.
-4. PM1.0, PM10, VOC index and NOx index appear as sensors named after their descriptions. ZHA cannot assign a unit to Analog Input values, so these show plain numbers. "Readings suspect" appears as a binary sensor. ZHA may also create an extra "Identify" button; pressing it blinks the LED white.
+4. PM1.0, PM10, VOC index and NOx index appear as sensors named after their descriptions (Home Assistant 2025.6 or later; older versions do not show Analog Input values at all). PM1.0 and PM10 are in ug/m3; the indices have no unit. "Readings suspect" appears as a binary sensor. ZHA may also create an extra "Identify" button; pressing it blinks the LED white.
+
+Nothing needs to be set in ZHA for 5 s updates. ZHA reads the Analog Input attributes once, while pairing, and keeps them. A device paired before this update told ZHA that PM1.0 and PM10 had no unit, and ZHA keeps showing them without one after the update; **Reconfigure** does not read the attributes again. To get the units, remove the device in ZHA (**Settings > Devices & services > Zigbee Home Automation**, open the device, **Delete**) and pair it again as above. Removing it normally resets the device's pairing; if its Status screen still says `joined`, hold the button 5 s to reset it, then 5 s again to pair.
 
 ### Zigbee2MQTT
 
-Zigbee2MQTT would detect the device without help, but it would name the four Analog Input values generically. The converter in `z2m/tinyaq.mjs` names them `pm1`, `pm10`, `voc_index` and `nox_index`, with units:
+Zigbee2MQTT would detect the device without help, but it would name the four Analog Input values generically. The converter in `z2m/tinyaq.mjs` names them `pm1`, `pm10`, `voc_index` and `nox_index`, with units, sets up 5 s reporting, and gives the Home Assistant entities their device class, state class and number of decimals:
 
 1. Copy `z2m/tinyaq.mjs` into the `external_converters` folder in your Zigbee2MQTT data directory (create the folder if it does not exist), then restart Zigbee2MQTT (2.x).
 2. Click **Permit join** in the Zigbee2MQTT frontend.
 3. Hold the NanoC6's button for 5 s, as in step 2 for ZHA above.
-4. The device appears as model `tinyAQ-SEN66` with temperature, humidity, co2, pm25, pm1, pm10, voc_index, nox_index and readings_suspect. Unavailable values are published as `null`, which Home Assistant shows as unknown. If it was paired before you added the converter, open the device and click **Reconfigure**.
+4. The device appears as model `tinyAQ-SEN66` with temperature, humidity, co2, pm25, pm1, pm10, voc_index, nox_index and readings_suspect. Unavailable values are published as `null`, which Home Assistant shows as unknown. If it was paired before you added the converter, or before this version of it, open the device and click **Reconfigure** so the 5 s reporting is set up.
+
+To update the converter, copy the new `z2m/tinyaq.mjs` over the old one and restart Zigbee2MQTT; it updates the Home Assistant entities in place. Reporting changed in the device's **Reporting** tab in Zigbee2MQTT can make reports more frequent, but not less frequent than the device's own settings (see above).
 
 A device paired with an older firmware stays paired after the update. If that firmware had no endpoint 17 yet, remove the device from ZHA or Zigbee2MQTT and pair it again so the coordinator sees the new endpoint: removing it normally resets its pairing; if the Status screen still says `joined`, hold the button 5 s to reset it yourself. Then hold 5 s again to pair.
 
@@ -248,7 +256,8 @@ A device paired with an older firmware stays paired after the update. If that fi
 | Temperature reads high | The sensor is too close to the NanoC6, the regulator or a window in the sun. Check it against a reference thermometer (below). |
 | `ZB?` disappears but the device never joins (Status: `off`) | No network took it within 3 minutes. Put the coordinator in permit-join mode, then hold the button 5 s again. Move the device closer to the coordinator or a Zigbee router. |
 | `ZB!` | A paired device could not reach its network at power-on: check that the coordinator is running. The device keeps trying, and `ZB!` clears once it rejoins. If the network is gone for good, hold the button 5 s to forget it. Otherwise the Zigbee stack did not start: check the serial log, erase the flash (`pio run -t erase`) and upload again. |
-| Values in Home Assistant lag behind the display | Normal: Zigbee reports at most every 10 s, and only on change. |
+| Values in Home Assistant lag behind the display | A value is reported within 5 s once it has changed by the amount in [Home Assistant via Zigbee](#home-assistant-via-zigbee), so a smaller change shows on the display first. If updates take longer, check the serial log for `[zigbee]` lines and, with Zigbee2MQTT, that the converter is installed and the device was reconfigured. |
+| PM1.0 / PM10 without unit in ZHA | The device was paired before the firmware update that added the units; remove it in ZHA and pair it again (see [ZHA](#zha)). |
 | Upload fails | Enter download mode (hold the button while plugging in USB). |
 
 Use `pio device monitor` for the serial log. It prints all readings every 10 s and every sensor or Zigbee state change, fault and humidity warning. At start it logs the sensor's product type (`00085300` for a SEN66), firmware version and serial number.

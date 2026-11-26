@@ -590,9 +590,8 @@ void drawHoldCountdown(u8g2_t *g, const DisplayModel &m) {
 
   u8g2_SetFont(g, kFontSmall);
   textCentered(g, 27, "Keep holding");
-  uint32_t remainingMs = m.buttonHeldMs >= BUTTON_HOLD_MS ? 0 : BUTTON_HOLD_MS - m.buttonHeldMs;
   char buf[8];
-  snprintf(buf, sizeof(buf), "%lu", (unsigned long)((remainingMs + 999) / 1000));
+  snprintf(buf, sizeof(buf), "%lu", (unsigned long)screens::holdSecondsLeft(m.buttonHeldMs));
   u8g2_SetFont(g, kFontLarge);
   textCentered(g, 48, buf);
   u8g2_SetFont(g, kFontSmall);
@@ -651,6 +650,11 @@ void drawPage(u8g2_t *g, Page page, const DisplayModel &m) {
     case Page::Status: drawStatus(g, m); break;
     case Page::Device: drawDevice(g, m); break;
   }
+}
+
+uint32_t holdSecondsLeft(uint32_t heldMs) {
+  uint32_t remainingMs = heldMs >= BUTTON_HOLD_MS ? 0 : BUTTON_HOLD_MS - heldMs;
+  return (remainingMs + 999) / 1000;
 }
 
 }  // namespace screens

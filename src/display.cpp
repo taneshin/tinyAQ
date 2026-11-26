@@ -74,7 +74,6 @@ void Display::showForgetting() {
 void Display::nextScreen(uint32_t now) {
   page_ = (Page)(((uint8_t)page_ + 1) % kPageCount);
   pageSinceMs_ = now;
-  lastRenderMs_ = 0;  // redraw right away
 }
 
 uint32_t Display::dwellMs() const {
@@ -95,15 +94,36 @@ void Display::update(uint32_t now, const DisplayModel &model) {
     uint8_t next = (uint8_t)page_ + 1;
     page_ = next < kAutoRotatePages ? (Page)next : Page::Dashboard;
     pageSinceMs_ = now;
-    lastRenderMs_ = 0;
   }
 
-  if (lastRenderMs_ != 0 && now - lastRenderMs_ < DISPLAY_REFRESH_MS) {
+  Feedback feedback = feedbackOf(model);
+  bool refreshDue = lastRenderMs_ == 0 || now - lastRenderMs_ >= DISPLAY_REFRESH_MS;
+  if (!refreshDue && feedback == lastFeedback_) {
     return;
   }
   lastRenderMs_ = now;
+  lastFeedback_ = feedback;
   screens::drawPage(oled.getU8g2(), page_, model);
   flush();
+}
+
+Display::Feedback Display::feedbackOf(const DisplayModel &m) const {
+  Feedback f;
+  f.page = page_;
+  if (m.buttonHeldMs >= BUTTON_LONG_PRESS_HINT_MS) {
+    f.holdCountdown = 1 + screens::holdSecondsLeft(m.buttonHeldMs);
+  }
+  f.holdAction = m.holdAction;
+  f.sensorState = m.sensorState;
+  const SensorFaults &x = m.faults;
+  f.faults = x.fan | x.rht << 1 | x.gas << 2 | x.co2 << 3 | x.pm << 4 |
+             x.fanSpeedWarning << 5 | x.checkPowerFan << 6;
+  f.suspect = m.suspect;
+  f.humidityWarning = m.humidityWarning;
+  f.zigbee = m.zigbee;
+  f.pairingSeconds = page_ == Page::Status ? m.zigbeePairingSeconds : 0;
+  f.retrySeconds = m.sensorRetryInSeconds;
+  return f;
 }
 
 void Display::flush() {

@@ -48,5 +48,7 @@ void drawForgetting(u8g2_t *g);
 // Draws `page`, or whichever overlay (hold countdown, sensor warm-up or
 // fault) currently takes precedence over it.
 void drawPage(u8g2_t *g, Page page, const DisplayModel &m);
+// The number the button hold countdown shows after holding for `heldMs`.
+uint32_t holdSecondsLeft(uint32_t heldMs);
 
 }  // namespace screens

@@ -103,7 +103,9 @@ constexpr bool DISPLAY_AUTO_ROTATE = false;
 constexpr uint32_t DISPLAY_DASHBOARD_MS = 10000;  // main screen dwell time
 constexpr uint32_t DISPLAY_SECONDARY_MS = 5000;   // AQI / PM / VOC+NOx pages
 constexpr uint32_t DISPLAY_STATUS_MS = 30000;     // Status / Device pages, then back to the dashboard
-constexpr uint32_t DISPLAY_REFRESH_MS = 500;
+// The readings on screen are redrawn this often. A page change, the button
+// hold countdown and a change of sensor, fault or Zigbee state show at once.
+constexpr uint32_t DISPLAY_REFRESH_MS = 2000;
 
 // ---------------------------------------------------------------------------
 // RGB LED
@@ -139,15 +141,21 @@ constexpr uint8_t ZB_EP_VOC = 15;
 constexpr uint8_t ZB_EP_NOX = 16;
 constexpr uint8_t ZB_EP_SUSPECT = 17;
 
-// Default reporting: at most every REPORT_MIN_S on change, at least every
-// REPORT_MAX_S. ZHA and Zigbee2MQTT usually overwrite this during interview.
-constexpr uint16_t ZB_REPORT_MIN_S = 10;
+// Reporting: a value that moved by at least its DELTA is reported, but no
+// more often than every REPORT_MIN_S; every value is reported at least every
+// REPORT_MAX_S. These are a floor: a coordinator may configure faster
+// reporting or smaller changes, never slower (ZHA asks for a 30 s minimum
+// interval during pairing; the device keeps 5 s). See zigbee_link.cpp.
+constexpr uint16_t ZB_REPORT_MIN_S = 5;
 constexpr uint16_t ZB_REPORT_MAX_S = 300;
 constexpr float ZB_REPORT_DELTA_TEMP_C = 0.2f;
 constexpr float ZB_REPORT_DELTA_HUMIDITY = 1.0f;
-constexpr uint16_t ZB_REPORT_DELTA_CO2_PPM = 25;
-constexpr float ZB_REPORT_DELTA_PM = 1.0f;
+constexpr float ZB_REPORT_DELTA_CO2_PPM = 10.0f;
+constexpr float ZB_REPORT_DELTA_PM = 1.0f;     // PM is sent in whole ug/m3
 constexpr float ZB_REPORT_DELTA_INDEX = 1.0f;
+// How often the latest sample is written to the Zigbee attributes. The SEN66
+// gives one sample per second, so a change reaches the stack within a second
+// and Home Assistant within REPORT_MIN_S.
 constexpr uint32_t ZB_UPDATE_INTERVAL_MS = 1000;
 // After a button hold, an unpaired device looks for a network this long,
 // then turns Zigbee off again.
