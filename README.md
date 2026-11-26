@@ -5,7 +5,7 @@ Firmware for a small indoor air quality monitor:
 - **M5Stack NanoC6** (ESP32-C6) as the controller
 - **Sensirion SEN66**: PM1.0 / PM2.5 / PM4.0 / PM10, temperature, humidity, VOC index, NOx index, CO2
 - **128x64 I2C OLED** (1.3" SSD1306 or SH1106, 4-pin) for the local display
-- **Zigbee end device** reporting to Home Assistant (ZHA or Zigbee2MQTT), or standalone with Zigbee off
+- **Zigbee router** reporting to Home Assistant (ZHA or Zigbee2MQTT) and relaying for other Zigbee devices, or standalone with Zigbee off
 - The NanoC6's RGB LED shows the air quality colour
 
 The screen layout is modelled on the AirGradient ONE (OneOpenAir) OLED dashboard.
@@ -82,7 +82,7 @@ pio device monitor      # serial log at 115200 baud
 
 If the upload cannot find the board, put the NanoC6 into download mode: unplug USB, hold the button (G9), plug USB back in, release, and upload again.
 
-The build uses the `zigbee.csv` partition table (4 MB flash, with the `zb_storage` and `zb_fct` partitions the Zigbee stack needs). It sets `-DZIGBEE_MODE_ED`, which links the end-device build of the Zigbee stack, and wraps one call of the Zigbee library (`-Wl,--wrap=esp_zb_bdb_start_top_level_commissioning`) so that an unpaired device keeps Zigbee off until you pair it (see `src/zigbee_link.cpp`). Because that wrapper depends on how the Zigbee library of core 3.3.12 commissions, the build stops with an error on any other core version until it has been re-checked. The board definition is in `boards/m5stack-nanoc6.json`.
+The build uses the `zigbee.csv` partition table (4 MB flash, with the `zb_storage` and `zb_fct` partitions the Zigbee stack needs). It sets `-DZIGBEE_MODE_ZCZR`, which links the router build of the Zigbee stack, and wraps one call of the Zigbee library (`-Wl,--wrap=esp_zb_bdb_start_top_level_commissioning`) so that an unpaired device keeps Zigbee off until you pair it, and so that it never forms a network of its own or, once joined, opens the network for new devices (see `src/zigbee_link.cpp`). Because that wrapper depends on how the Zigbee library of core 3.3.12 commissions, the build stops with an error on any other core version until it has been re-checked. The board definition is in `boards/m5stack-nanoc6.json`.
 
 ## OLED controller: SSD1306 or SH1106
 
@@ -136,7 +136,7 @@ A short button press shows the next screen, in the order below, and the last one
 | ![Device](docs/screens/26-device.png) | ![Warm-up](docs/screens/11-warmup.png) |
 | ![Sensor not found](docs/screens/13-sensor-not-found.png) | |
 
-While the device is looking for a Zigbee network (see [Button](#button)), the dashboard header shows `ZB?`. `ZB!` means the Zigbee stack failed to start, or a paired device could not reach its network at power-on (see [Troubleshooting](#troubleshooting)). While joined, and while Zigbee is off, nothing is shown, as on the AirGradient display. The Status screen always says which: `off`, `pairing` with the time left, `joined` or `error`.
+While the device is looking for a Zigbee network (see [Button](#button)), the dashboard header shows `ZB?`. `ZB!` means the Zigbee stack failed to start, or a paired device could not resume its network at power-on (see [Troubleshooting](#troubleshooting)). While joined, and while Zigbee is off, nothing is shown, as on the AirGradient display. The Status screen always says which: `off`, `pairing` with the time left, `joined` or `error`.
 
 If the SEN66 does not answer, the display shows **Not found** and tries again. If it stops answering while measuring, the display shows **Sensor error** with the driver's message and restarts the sensor. While it keeps failing, the wait between attempts doubles from 5 s up to 5 minutes, and **Retry in N s** counts it down. Missing values are shown as `-` and reported to Home Assistant as unknown.
 
@@ -187,7 +187,7 @@ These screenshots are rendered from the firmware's drawing code with the same U8
   - **Not paired** (countdown titled **Zigbee pair**): the device looks for a network for up to 3 minutes. `ZB?` shows in the dashboard header and the Status screen counts the time down. Once it joins, `ZB?` disappears. If no network takes it in time, Zigbee turns off again; hold the button again to retry. Holding again while it is looking restarts the 3 minutes.
   - **Paired** (countdown titled **Zigbee reset**): the device leaves the network, forgets it, and restarts with Zigbee off. It does not look for a network again until you hold the button.
 
-A device that has never been paired, or whose pairing was reset, keeps Zigbee off: it never searches and its radio stays quiet. Nothing needs to be done to use tinyAQ standalone. A paired device rejoins its network by itself at every power-on.
+A device that has never been paired, or whose pairing was reset, keeps Zigbee off: it never searches and its radio stays quiet. Nothing needs to be done to use tinyAQ standalone. A paired device returns to its network by itself at every power-on, even while the coordinator is down.
 
 | | |
 | --- | --- |
@@ -196,7 +196,9 @@ A device that has never been paired, or whose pairing was reset, keeps Zigbee of
 
 ## Home Assistant via Zigbee
 
-The NanoC6 joins as a mains-powered Zigbee end device (receiver always on). It needs a Zigbee coordinator, for example a ZBT-1, SkyConnect, Sonoff dongle or SLZB-06, used by either ZHA or Zigbee2MQTT.
+The NanoC6 joins as a mains-powered Zigbee router: ZHA and Zigbee2MQTT list it as a router, and other Zigbee devices can join and send their messages through it, which extends the mesh. It needs a Zigbee coordinator, for example a ZBT-1, SkyConnect, Sonoff dongle or SLZB-06, used by either ZHA or Zigbee2MQTT.
+
+Keep a paired tinyAQ powered: devices that route through it lose that route while it is off, until the mesh finds another (which can take some minutes, and an end device whose parent it was has to rejoin elsewhere). It joins only an existing network and never forms one. It does not open the network for new devices by itself: it accepts them only while the coordinator has opened the network (**Add device** / **Permit join**), as any router does. The one exception is set by the Zigbee standard: right after you pair it, it keeps the network open for up to 3 minutes more. A coordinator that is down does not make it leave or forget its network; it carries on as soon as the coordinator is back.
 
 | Endpoint | Cluster | Value |
 | --- | --- | --- |
@@ -255,7 +257,7 @@ A device paired with an older firmware stays paired after the update. If that fi
 | Status shows `check power/fan` | The fan speed warning has lasted over a minute. Measure VDD at the sensor while it runs (3.15-3.6 V), and use a shorter or thicker cable or a better regulator. |
 | Temperature reads high | The sensor is too close to the NanoC6, the regulator or a window in the sun. Check it against a reference thermometer (below). |
 | `ZB?` disappears but the device never joins (Status: `off`) | No network took it within 3 minutes. Put the coordinator in permit-join mode, then hold the button 5 s again. Move the device closer to the coordinator or a Zigbee router. |
-| `ZB!` | A paired device could not reach its network at power-on: check that the coordinator is running. The device keeps trying, and `ZB!` clears once it rejoins. If the network is gone for good, hold the button 5 s to forget it. Otherwise the Zigbee stack did not start: check the serial log, erase the flash (`pio run -t erase`) and upload again. |
+| `ZB!` | The Zigbee stack did not start, or a paired device could not resume its stored network at power-on (a router does not need the coordinator for that, so a coordinator outage alone does not cause it). The device keeps trying, and `ZB!` clears once it is back. If it stays, check the serial log; hold the button 5 s to forget the network, or erase the flash (`pio run -t erase`) and upload again. |
 | Values in Home Assistant lag behind the display | A value is reported within 5 s once it has changed by the amount in [Home Assistant via Zigbee](#home-assistant-via-zigbee), so a smaller change shows on the display first. If updates take longer, check the serial log for `[zigbee]` lines and, with Zigbee2MQTT, that the converter is installed and the device was reconfigured. |
 | PM1.0 / PM10 without unit in ZHA | The device was paired before the firmware update that added the units; remove it in ZHA and pair it again (see [ZHA](#zha)). |
 | Upload fails | Enter download mode (hold the button while plugging in USB). |

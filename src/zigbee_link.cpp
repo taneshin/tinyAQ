@@ -1,7 +1,7 @@
 #include "zigbee_link.h"
 
-#ifndef ZIGBEE_MODE_ED
-#error "Build with -DZIGBEE_MODE_ED (set in platformio.ini)"
+#ifndef ZIGBEE_MODE_ZCZR
+#error "Build with -DZIGBEE_MODE_ZCZR (set in platformio.ini)"
 #endif
 
 #include <Zigbee.h>
@@ -31,15 +31,31 @@ std::atomic<bool> steeringAllowed{false};
 // to stop it. Every such call goes through
 // esp_zb_bdb_start_top_level_commissioning(), which the linker redirects here
 // (-Wl,--wrap in platformio.ini), so an unpaired device stays off until the
-// user pairs it. Initialisation, which also rejoins a paired device's stored
-// network, always passes. Only the library calls this function, from the
-// Zigbee task; the return value is ignored or only logged there.
+// user pairs it. Initialisation, which also brings a paired router back onto
+// its stored network, always passes. Only the library calls this function,
+// from the Zigbee task; the return value is ignored or only logged there.
+//
+// Two router specifics are held back for good:
+// - Network formation. A router given this mode starts a network of its
+//   own (distributed security) instead of joining one. The library only asks
+//   for it as a coordinator, but a router must never do it.
+// - Steering while joined. On a network, steering opens it for new devices
+//   (Mgmt_Permit_Joining for 180 s); the device must leave that to the
+//   coordinator. Steering only runs to join, during the pairing window.
+// The stack's own rejoin of a stored network (e.g. after a missed network key
+// or channel change) does not come through here and is not affected.
 extern "C" esp_err_t __real_esp_zb_bdb_start_top_level_commissioning(uint8_t mode_mask);
 extern "C" esp_err_t __wrap_esp_zb_bdb_start_top_level_commissioning(uint8_t mode_mask) {
-  if ((mode_mask & ESP_ZB_BDB_MODE_NETWORK_STEERING) && !steeringAllowed) {
+  uint8_t heldBack = ESP_ZB_BDB_MODE_NETWORK_FORMATION;
+  if (!steeringAllowed || esp_zb_bdb_dev_joined()) {
+    heldBack |= ESP_ZB_BDB_MODE_NETWORK_STEERING;
+  }
+  uint8_t allowed = mode_mask & ~heldBack;
+  // Initialisation is mode 0, so an emptied request must not go on as one.
+  if (allowed == 0 && (mode_mask & heldBack) != 0) {
     return ESP_OK;
   }
-  return __real_esp_zb_bdb_start_top_level_commissioning(mode_mask);
+  return __real_esp_zb_bdb_start_top_level_commissioning(allowed);
 }
 
 namespace {
@@ -419,16 +435,22 @@ void ZigbeeLink::begin() {
     Zigbee.addEndpoint(ep);
   }
 
+  // A router: mains powered and always listening, so it relays for other
+  // devices. Its tables (the library's 10 children, the stack's 64-device
+  // network size) come out of the heap when the stack starts.
+  //
   // Returns at once when no network is stored (steering is held back, see
-  // above). A paired device returns once it has rejoined, or after the
-  // library's 30 s timeout; it keeps trying in the background then, so the
-  // monitor works without its coordinator.
-  if (!Zigbee.begin(ZIGBEE_END_DEVICE)) {
-    Serial.println("[zigbee] failed to start or to rejoin");
+  // above). A paired router resumes its stored network straight away, without
+  // waiting for the coordinator. If it cannot, begin() gives up after the
+  // library's 30 s timeout and the stack keeps trying in the background, so
+  // the monitor works without Zigbee.
+  if (!Zigbee.begin(ZIGBEE_ROUTER)) {
+    Serial.println("[zigbee] failed to start or to resume the network");
   } else if (!Zigbee.connected()) {
     Serial.printf("[zigbee] off (not paired); hold the button %lu s to pair\n",
                   (unsigned long)(BUTTON_HOLD_MS / 1000));
   }
+  Serial.printf("[zigbee] router; %lu bytes of heap free\n", (unsigned long)ESP.getFreeHeap());
 }
 
 void ZigbeeLink::pair(uint32_t now) {

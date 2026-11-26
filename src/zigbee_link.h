@@ -1,4 +1,4 @@
-// Zigbee end device exposing the SEN66 readings to Home Assistant.
+// Zigbee router exposing the SEN66 readings to Home Assistant.
 //
 // Endpoint layout (see config.h for numbers and README for the details):
 //   temperature + humidity  standard clusters 0x0402 / 0x0405
