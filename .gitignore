@@ -3,3 +3,8 @@ build/
 .vscode/
 compile_commands.json
 .DS_Store
+
+# Sensirion's CAD model is theirs to distribute, and the assembly export embeds it
+PS_CD_SEN6x*.STEP
+enclosure/TinyAQ/print/tinyaq_assembly.step
+__pycache__/

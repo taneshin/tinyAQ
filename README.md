@@ -1,6 +1,6 @@
 # tinyAQ
 
-Firmware for a small indoor air quality monitor:
+Firmware, wiring and a 3D-printable enclosure for a small indoor air quality monitor:
 
 - **M5Stack NanoC6** (ESP32-C6) as the controller
 - **Sensirion SEN66**: PM1.0 / PM2.5 / PM4.0 / PM10, temperature, humidity, VOC index, NOx index, CO2
@@ -30,8 +30,12 @@ The NanoC6 has a single Grove port (HY2.0-4P). The SEN66 and the OLED share its 
 | Yellow | G2 = SDA | - | pin 3 (SDA) | SDA |
 | White | G1 = SCL | - | pin 4 (SCL) | SCL |
 
+![Wiring schematic](docs/schematic.svg)
+
+The schematic shows a regulator module with an enable pin and separate input and output grounds. On a module with a single GND pin, connect that pin to ground; if there is no EN pin, leave that wire out. A buck converter also works, but its output is noisier than a low-dropout regulator's: check that it stays within the ripple limit above.
+
 - SEN66 pins 5 (GND) and 6 (VDD) are bridged inside the sensor to pins 2 and 1, so you can leave them unconnected.
-- The bus needs pull-up resistors to 3.3 V on SDA and SCL. Most OLED modules already have them (4.7-10 kOhm). If yours does not, add 10 kOhm from each line to 3.3 V. The ESP32's internal pull-ups are too weak on their own.
+- The bus needs pull-up resistors to 3.3 V on SDA and SCL. Most OLED modules already have them (4.7-10 kOhm). If yours does not, add 4.7-10 kOhm from each line to 3.3 V (R1 and R2 in the schematic). The ESP32's internal pull-ups are too weak on their own.
 - Keep the SEN66 cable as short as you can: ideally under 10 cm, never over 50 cm (Sensirion's limit). Use conductors no thinner than AWG26. Many ready-made JST-GH cables are AWG28 or AWG30, which is too thin. Use crimped connectors, not a breadboard.
 - Keep the sensor away from the NanoC6 and the regulator, and below them, so their heat does not raise the temperature reading.
 - The bus runs at 100 kHz because the SEN66 supports standard mode only.
@@ -42,6 +46,10 @@ Onboard parts used:
 | --- | --- |
 | Button | G9 (also the boot/download-mode button) |
 | WS2812 RGB LED | data G20, power enable G19 |
+
+## Enclosure
+
+A two-part case of 58.8 x 26.5 x 65.1 mm that prints without supports. The print files, the Fusion script that generates them and the assembly steps are in [`enclosure/`](enclosure/README.md).
 
 ## Placing and looking after the sensor
 
@@ -288,13 +296,21 @@ The humidity reading is computed from the temperature, so a temperature error al
 | `src/button.*` | Debounced short and long press |
 | `src/zigbee_link.*` | Zigbee endpoints, reporting, identify, pairing on request, forgetting the network |
 | `z2m/tinyaq.mjs` | Zigbee2MQTT external converter |
+| `docs/schematic.svg` | Wiring schematic |
+| `enclosure/` | 3D-printable case: print files and the Fusion script that generates them |
 | `tools/oled-preview/` | Renders the screens to PNG on a computer (`tools/oled-preview/render.sh <dir>`; needs a C++ compiler and zlib) |
 
-## Credits and licenses
+## License
+
+tinyAQ is free to use, change and share for **noncommercial** purposes. Selling it, or devices made from it, is not permitted without the author's permission.
+
+- **Code** (the firmware, tools, Zigbee2MQTT converter and Fusion script): [PolyForm Noncommercial 1.0.0](LICENSE.md)
+- **Everything else** (enclosure design and print files, schematic, documentation and images): [CC BY-NC-SA 4.0](LICENSE-HARDWARE.txt)
+
+## Credits
 
 - The OLED screen design follows AirGradient's open-source firmware [firmware-one-openair](https://github.com/Open-Air-Foundation/firmware-one-openair) (`src/AgOledDisplay.cpp`), licensed **CC BY-SA 4.0**. The layout was reimplemented for this project; no AirGradient code is included.
 - [Sensirion arduino-i2c-sen66](https://github.com/Sensirion/arduino-i2c-sen66) and Sensirion Core: BSD-3-Clause.
 - [U8g2](https://github.com/olikraus/u8g2): BSD-2-Clause (fonts have their own licenses listed in the U8g2 repository).
 - [Arduino-ESP32](https://github.com/espressif/arduino-esp32), including its Zigbee library: LGPL-2.1 and Apache-2.0.
-
-This project has no license file of its own yet.
+- The enclosure is designed around Sensirion's SEN6x CAD model, which is not included here.
